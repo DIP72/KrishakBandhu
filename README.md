@@ -1,5 +1,4 @@
 # KrishakBandhu
-<<<<<<< HEAD
 
 An Odia-first voice assistant helping farmers in Odisha understand government agricultural schemes (PM-KISAN, CM-KISAN Odisha, PMFBY, Kisan Credit Card, Soil Health Card, PMKSY).
 
@@ -38,6 +37,3 @@ npm run dev
 ```
 
 Open `http://localhost:5173` in your browser.
-=======
-Build for Rural development
->>>>>>> f446e1ebd452b46a45d773624d24c66d702d25b6
