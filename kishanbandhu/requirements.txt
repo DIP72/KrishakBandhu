@@ -1,0 +1,11 @@
+fastapi
+uvicorn
+python-multipart
+sentence-transformers
+supabase
+anthropic
+requests
+python-dotenv
+pillow
+websockets>=14
+scikit-learn
