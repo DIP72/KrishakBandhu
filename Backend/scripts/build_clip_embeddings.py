@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 import numpy as np
 import onnxruntime as ort
@@ -6,57 +5,58 @@ from tokenizers import Tokenizer
 
 CLIP_DIR = Path(__file__).resolve().parent.parent / "models" / "clip_plant"
 
+# Symmetric templates avoid biasing CLIP toward any single species via generic leaf adjectives
 PLANTS = [
-    ("Mango Tree", ["a photo of a mango tree leaf", "a close-up of long lance-shaped mango leaves"]),
-    ("Banana Plant", ["a photo of a large broad banana plant leaf", "a close-up of a banana tree leaf"]),
-    ("Rice / Paddy", ["a photo of a rice paddy plant leaf", "a close-up of narrow green paddy leaves in a field"]),
-    ("Wheat", ["a photo of a wheat plant leaf", "a close-up of green wheat crop leaves"]),
-    ("Coconut Palm", ["a photo of coconut palm tree leaves", "a close-up of pinnate coconut fronds"]),
-    ("Neem Tree", ["a photo of neem tree leaves with serrated leaflets", "a close-up of Azadirachta indica neem leaves"]),
-    ("Guava Tree", ["a photo of a guava tree leaf with prominent veins", "a close-up of oval green guava leaves"]),
-    ("Papaya Tree", ["a photo of a deeply lobed papaya tree leaf", "a close-up of a palmate papaya leaf"]),
-    ("Lemon / Citrus / Orange Tree", ["a photo of a citrus lemon or orange tree leaf", "a close-up of glossy green citrus leaves"]),
-    ("Banyan Tree", ["a photo of a banyan tree leaf", "a close-up of thick oval ficus banyan leaves"]),
-    ("Peepal Tree", ["a photo of a heart-shaped peepal tree leaf with pointed tip", "a close-up of ficus religiosa peepal leaves"]),
-    ("Tulsi (Holy Basil)", ["a photo of tulsi holy basil plant leaves", "a close-up of small serrated green basil leaves"]),
-    ("Rose Plant", ["a photo of rose plant leaves with serrated edges", "a close-up of compound green rose leaves"]),
-    ("Tomato Plant", ["a photo of a tomato plant leaf", "a close-up of lobed compound tomato leaves"]),
-    ("Potato Plant", ["a photo of a potato plant leaf", "a close-up of compound potato crop leaves"]),
-    ("Brinjal / Eggplant", ["a photo of a brinjal eggplant leaf", "a close-up of broad fuzzy eggplant leaves"]),
-    ("Chilli / Bell Pepper", ["a photo of a chilli or bell pepper plant leaf", "a close-up of smooth pointed pepper leaves"]),
-    ("Okra (Bhindi)", ["a photo of an okra bhindi plant leaf", "a close-up of lobed palmate okra leaves"]),
-    ("Corn / Maize", ["a photo of a corn maize plant leaf", "a close-up of long broad maize leaves"]),
-    ("Cotton Plant", ["a photo of a cotton plant leaf", "a close-up of lobed cotton crop leaves"]),
-    ("Sugarcane", ["a photo of long sugarcane plant leaves", "a close-up of tall green sugarcane blades"]),
-    ("Groundnut / Peanut", ["a photo of a groundnut peanut plant leaf", "a close-up of four-leaflet peanut leaves"]),
-    ("Mustard Plant", ["a photo of a mustard crop leaf", "a close-up of lobed green mustard leaves"]),
-    ("Pumpkin / Gourd / Squash", ["a photo of a pumpkin squash or gourd plant leaf", "a close-up of large broad cucurbit leaves"]),
-    ("Apple Tree", ["a photo of an apple tree leaf", "a close-up of serrated oval apple leaves"]),
-    ("Grape Vine", ["a photo of a grape vine leaf", "a close-up of palmately lobed grape leaves"]),
-    ("Peach Tree", ["a photo of a peach tree leaf", "a close-up of slender lance-shaped peach leaves"]),
-    ("Strawberry Plant", ["a photo of a strawberry plant leaf", "a close-up of trifoliate serrated strawberry leaves"]),
+    ("Mango Tree", "mango tree", "Mangifera indica"),
+    ("Banana Plant", "banana plant", "Musa"),
+    ("Rice / Paddy", "rice paddy", "Oryza sativa"),
+    ("Wheat", "wheat", "Triticum aestivum"),
+    ("Coconut Palm", "coconut palm", "Cocos nucifera"),
+    ("Neem Tree", "neem tree", "Azadirachta indica"),
+    ("Guava Tree", "guava tree", "Psidium guajava"),
+    ("Papaya Tree", "papaya tree", "Carica papaya"),
+    ("Lemon / Citrus / Orange Tree", "citrus lemon or orange tree", "Citrus"),
+    ("Banyan Tree", "banyan tree", "Ficus benghalensis"),
+    ("Peepal Tree", "peepal tree", "Ficus religiosa"),
+    ("Tulsi (Holy Basil)", "tulsi holy basil", "Ocimum tenuiflorum"),
+    ("Rose Plant", "rose plant", "Rosa"),
+    ("Tomato Plant", "tomato plant", "Solanum lycopersicum"),
+    ("Potato Plant", "potato plant", "Solanum tuberosum"),
+    ("Brinjal / Eggplant", "brinjal eggplant", "Solanum melongena"),
+    ("Chilli / Bell Pepper", "chilli pepper", "Capsicum annuum"),
+    ("Okra (Bhindi)", "okra", "Abelmoschus esculentus"),
+    ("Corn / Maize", "corn maize", "Zea mays"),
+    ("Cotton Plant", "cotton plant", "Gossypium"),
+    ("Sugarcane", "sugarcane", "Saccharum officinarum"),
+    ("Groundnut / Peanut", "groundnut peanut", "Arachis hypogaea"),
+    ("Mustard Plant", "mustard plant", "Brassica juncea"),
+    ("Pumpkin / Gourd / Squash", "pumpkin squash gourd", "Cucurbita"),
+    ("Apple Tree", "apple tree", "Malus domestica"),
+    ("Grape Vine", "grape vine", "Vitis vinifera"),
+    ("Peach Tree", "peach tree", "Prunus persica"),
+    ("Strawberry Plant", "strawberry plant", "Fragaria"),
 ]
 
 CONDITIONS = [
     ("Healthy Leaf (No Disease)", [
-        "a healthy green plant leaf with no spots or disease",
-        "a fresh clean vibrant green leaf",
+        "a photo of a healthy green leaf",
+        "a clean fresh green plant leaf with no spots",
     ]),
     ("Leaf Spot / Fungal Blight", [
-        "a diseased plant leaf with brown spots, dark lesions, or fungal blight",
-        "a plant leaf showing necrotic brown blight patches",
+        "a photo of a leaf with brown spots or blight",
+        "a diseased plant leaf with dark necrotic lesions",
     ]),
     ("Yellowing / Rust / Chlorosis", [
-        "a diseased yellowing plant leaf with chlorosis or orange rust pustules",
-        "a plant leaf turning yellow with nutrient deficiency or rust",
+        "a photo of a yellowing leaf with chlorosis or rust",
+        "a diseased plant leaf turning yellow or orange",
     ]),
     ("Powdery Mildew", [
-        "a diseased plant leaf covered with white powdery mildew fungus",
-        "a leaf with white dusty fungal coating",
+        "a photo of a leaf with white powdery mildew",
+        "a diseased plant leaf with white fungal powder",
     ]),
     ("Leaf Curl / Viral / Pest Damage", [
-        "a curled, crinkled, or insect-chewed plant leaf with mosaic virus",
-        "a deformed plant leaf damaged by pests or leaf curl virus",
+        "a photo of a curled or insect-damaged leaf",
+        "a deformed plant leaf with leaf curl or pest bites",
     ]),
 ]
 
@@ -78,10 +78,28 @@ def main():
     sess = ort.InferenceSession(str(CLIP_DIR / "text_model_quantized.onnx"), providers=["CPUExecutionProvider"])
 
     plant_names = [p[0] for p in PLANTS]
-    plant_vecs = np.stack([encode_texts(sess, tokenizer, p[1]) for p in PLANTS])
+    plant_vecs = np.stack([
+        encode_texts(sess, tokenizer, [
+            f"a photo of a {p[1]} leaf",
+            f"a close-up photo of {p[1]} leaves",
+            f"{p[2]} leaf",
+        ])
+        for p in PLANTS
+    ])
 
     cond_names = [c[0] for c in CONDITIONS]
     cond_vecs = np.stack([encode_texts(sess, tokenizer, c[1]) for c in CONDITIONS])
+
+    leaf_gate_vecs = np.stack([
+        encode_texts(sess, tokenizer, [
+            "a close-up photo of a plant leaf or tree foliage",
+            "a crop leaf held in hand or growing on a plant",
+        ]),
+        encode_texts(sess, tokenizer, [
+            "a photo of a person, face, building, car, animal, indoor room, or text screenshot with no plant leaf",
+            "a non-plant object, electronics, paper document, or empty wall",
+        ]),
+    ])
 
     np.savez(
         CLIP_DIR / "clip_prompts.npz",
@@ -89,8 +107,9 @@ def main():
         plant_vecs=plant_vecs,
         cond_names=np.array(cond_names),
         cond_vecs=cond_vecs,
+        leaf_gate_vecs=leaf_gate_vecs,
     )
-    print(f"Saved clip_prompts.npz: {len(plant_names)} plants, {len(cond_names)} conditions")
+    print(f"Saved balanced clip_prompts.npz: {len(plant_names)} plants, {len(cond_names)} conditions")
 
 
 if __name__ == "__main__":

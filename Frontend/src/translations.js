@@ -320,19 +320,64 @@ export function formatMandiSpeech(top, lang) {
 export function formatDiseaseSpeech(d, lang) {
   if (!d) return '';
   const plant = d.plant_or_tree || d.crop;
-  const conf = Math.round((d.confidence || 0) * 100);
+  const cond = d.disease || 'Possible leaf condition';
   switch (lang) {
     case 'or-IN':
-      return `ଚିହ୍ନଟ ହୋଇଥିବା ଗଛ: ${plant}। ଅବସ୍ଥା: ${d.disease} (${conf} ପ୍ରତିଶତ ନିଶ୍ଚିତତା)।`;
+      return d.known_well
+        ? `ସମ୍ଭାବ୍ୟ ଗଛ: ${plant}। ସମ୍ଭାବ୍ୟ ଅବସ୍ଥା: ${cond}। ନିଶ୍ଚିତ କରିବାକୁ କିଷାନ କଲ୍ ସେଣ୍ଟର 1800-180-1551 କୁ କଲ୍ କରନ୍ତୁ।`
+        : `ଏହି ଗଛ (${plant}) ବିଷୟରେ ମୋର ପୂରା ଜ୍ଞାନ ନାହିଁ। ଦୟାକରି 1800-180-1551 କୁ କଲ୍ କରି ବିଶେଷଜ୍ଞଙ୍କୁ ଦେଖାନ୍ତୁ।`;
     case 'hi-IN':
-      return `पहचाना गया पौधा: ${plant}। स्थिति: ${d.disease} (${conf} प्रतिशत विश्वास)।`;
+      return d.known_well
+        ? `संभावित पौधा: ${plant}। संभावित स्थिति: ${cond}। पुष्टि के लिए किसान कॉल सेंटर 1800-180-1551 पर कॉल करें।`
+        : `यह पौधा (${plant}) मेरे मॉडल को अच्छी तरह नहीं पता है। कृपया किसान कॉल सेंटर 1800-180-1551 पर विशेषज्ञ से सलाह लें।`;
     case 'bn-IN':
-      return `শনাক্তকৃত গাছ: ${plant}। অবস্থা: ${d.disease}।`;
+      return d.known_well
+        ? `সম্ভাব্য গাছ: ${plant}। সম্ভাব্য অবস্থা: ${cond}। নিশ্চিত হতে ১৮০০-১৮০-১৫৫১ নম্বরে কল করুন।`
+        : `এই গাছটি (${plant}) আমার মডেল ভালোভাবে চেনে না। অনুগ্রহ করে ১৮০০-১৮০-১৫৫১ নম্বরে বিশেষজ্ঞের সাথে কথা বলুন।`;
     case 'te-IN':
-      return `గుర్తించిన మొక్క: ${plant}. పరిస్థితి: ${d.disease}.`;
+      return d.known_well
+        ? `సూచన మొక్క: ${plant}. సంభావ్య పరిస్థితి: ${cond}. నిర్ధారణ కోసం 1800-180-1551 కు కాల్ చేయండి.`
+        : `ఈ మొక్క (${plant}) నాకు సరిగ్గా తెలియదు. దయచేసి 1800-180-1551 కు కాల్ చేయండి.`;
     case 'mr-IN':
-      return `ओळखलेले झाड: ${plant}. स्थिती: ${d.disease}.`;
+      return d.known_well
+        ? `संभाव्य झाड: ${plant}. संभाव्य स्थिती: ${cond}. खात्री करण्यासाठी 1800-180-1551 वर कॉल करा.`
+        : `हे झाड (${plant}) माझ्या मॉडेलला नीट माहीत नाही. कृपया 1800-180-1551 वर तज्ञांना विचारा.`;
     default:
-      return `Detected plant: ${plant}. Condition: ${d.disease} with ${conf} percent confidence. ${d.treatment}`;
+      return d.known_well
+        ? `Possible plant: ${plant}. ${cond}. Confirm with Kisan Call Centre 1800-180-1551 before spraying.`
+        : `This tree or plant (${plant}) is not one I know well. Please call the Kisan Call Centre 1800-180-1551 or show a local expert.`;
   }
 }
+
+export const DATA_CONSENT_TEXT = {
+  'or-IN': {
+    title: 'ତଥ୍ୟ ସଂରକ୍ଷଣ ସମ୍ମତି (DPDP)',
+    body: 'ଆପଣଙ୍କ ପ୍ରଶ୍ନୋତ୍ତର, ଯୋଜନା ଚେକ୍‌ଲିଷ୍ଟ ଏବଂ ପତ୍ର ଯାଞ୍ଚ ଫଳାଫଳ (ଫଟୋ ବିନା) ଆପଣଙ୍କ ଖାତାରେ ସଞ୍ଚୟ କରିବାକୁ ଆମେ ଆପଣଙ୍କ ଅନୁମତି ଚାହୁଁଛୁ। ଆପଣ ଯେକୌଣସି ସମୟରେ ଏହାକୁ ଡିଲିଟ୍ କରିପାରିବେ।',
+    agree: 'ହଁ, ସଞ୍ଚୟ କରିବାକୁ ଅନୁମତି ଦିଅନ୍ତୁ',
+  },
+  'hi-IN': {
+    title: 'डेटा सहेजने की सहमति (DPDP)',
+    body: 'हम आपके सहेजे गए प्रश्न-उत्तर, योजना दस्तावेज़ चेकलिस्ट और पत्ती जांच परिणाम (बिना फोटो के) केवल आपके खाते में रखने के लिए आपकी सहमति चाहते हैं।',
+    agree: 'हाँ, सहेजने की सहमति दें',
+  },
+  'bn-IN': {
+    title: 'তথ্য সংরক্ষণের সম্মতি (DPDP)',
+    body: 'আপনার সংরক্ষিত প্রশ্নোত্তর, প্রকল্পের নথির তালিকা এবং পাতার পরীক্ষার ফলাফল (ছবি ছাড়া) কেবল আপনার অ্যাকাউন্টে রাখতে আপনার সম্মতি প্রয়োজন।',
+    agree: 'হ্যাঁ, সংরক্ষণের সম্মতি দিন',
+  },
+  'te-IN': {
+    title: 'డేటా సేవ్ సమ్మతి (DPDP)',
+    body: 'మీ సేవ్ చేసిన ప్రశ్నలు, పథకాల డాక్యుమెంట్ జాబితా మరియు ఆకు పరీక్ష ఫలితాలు (ఫోటో లేకుండా) మీ ఖాతాలో ఉంచడానికి మీ సమ్మతి కావాలి.',
+    agree: 'అవును, సేవ్ చేయడానికి సమ్మతి ఇవ్వండి',
+  },
+  'mr-IN': {
+    title: 'डेटा साठवण्याची संमती (DPDP)',
+    body: 'तुमचे जतन केलेले प्रश्न-उत्तर, योजना कागदपत्र यादी आणि पान तपासणी निकाल (फोटोशिवाय) तुमच्या खात्यात ठेवण्यासाठी तुमची संमती हवी आहे.',
+    agree: 'होय, साठवण्यास संमती द्या',
+  },
+  'en-IN': {
+    title: 'Consent to Save Your History (DPDP)',
+    body: 'With your permission, we save your bookmarked Q&As, scheme document checklist, and leaf scan results (no photos stored) to your profile so you can replay or review them later.',
+    agree: 'I Agree to Save',
+  },
+};

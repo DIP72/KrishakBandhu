@@ -3,6 +3,7 @@ import './index.css';
 import {
   LANGUAGES,
   TRANSLATIONS,
+  DATA_CONSENT_TEXT,
   formatWeatherSpeech,
   formatMandiSpeech,
   formatDiseaseSpeech
@@ -80,13 +81,16 @@ export default function App() {
     name: '',
     phone: '',
     password: '',
-    state: 'Odisha',
     district: '',
-    village: '',
-    preferred_crop: '',
-    land_size: ''
+    preferred_crop: ''
   });
   const [authError, setAuthError] = useState('');
+  const [mySchemes, setMySchemes] = useState([]);
+  const [savedQa, setSavedQa] = useState([]);
+  const [scanHistory, setScanHistory] = useState([]);
+  const [scanNote, setScanNote] = useState('');
+  const [showSaveConsent, setShowSaveConsent] = useState(false);
+  const [pendingSaveFn, setPendingSaveFn] = useState(null);
 
   // Leaf Disease Detection
   const [leafFile, setLeafFile] = useState(null);
@@ -97,7 +101,14 @@ export default function App() {
   const [analyzingLeaf, setAnalyzingLeaf] = useState(false);
 
   // Weather
-  const [weatherArea, setWeatherArea] = useState('odisha');
+  const [weatherArea, setWeatherArea] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('kb_user') || 'null');
+      return saved?.district || 'odisha';
+    } catch {
+      return 'odisha';
+    }
+  });
   const [weatherSearch, setWeatherSearch] = useState('');
   const [showCitySuggestions, setShowCitySuggestions] = useState(false);
   const [weather, setWeather] = useState(null);
@@ -227,6 +238,76 @@ export default function App() {
     }
   };
 
+  const authHeaders = () => {
+    const token = localStorage.getItem('kb_token');
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  };
+
+  const loadUserRecords = async () => {
+    const token = localStorage.getItem('kb_token');
+    if (!token) return;
+    try {
+      const [sRes, qRes, lRes] = await Promise.all([
+        fetch(`${API_BASE}/user/schemes`, { headers: authHeaders() }),
+        fetch(`${API_BASE}/user/qa`, { headers: authHeaders() }),
+        fetch(`${API_BASE}/user/scans`, { headers: authHeaders() })
+      ]);
+      if (sRes.ok) setMySchemes((await sRes.json()).saved || []);
+      if (qRes.ok) setSavedQa((await qRes.json()).items || []);
+      if (lRes.ok) setScanHistory((await lRes.json()).items || []);
+    } catch {
+      // Ignore transient errors
+    }
+  };
+
+  useEffect(() => {
+    if (user) {
+      loadUserRecords();
+      if (user.district) setWeatherArea(user.district);
+    } else {
+      setMySchemes([]);
+      setSavedQa([]);
+      setScanHistory([]);
+    }
+  }, [user?.id]);
+
+  const withSaveConsent = (actionFn) => {
+    if (!user) {
+      setAuthMode('login');
+      setShowAuthModal(true);
+      return;
+    }
+    if (!user.data_consent) {
+      setPendingSaveFn(() => actionFn);
+      setShowSaveConsent(true);
+      return;
+    }
+    actionFn();
+  };
+
+  const acceptSaveConsent = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/auth/consent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ consent: true })
+      });
+      if (res.ok) {
+        const updated = { ...user, data_consent: true };
+        localStorage.setItem('kb_user', JSON.stringify(updated));
+        setUser(updated);
+        setShowSaveConsent(false);
+        if (pendingSaveFn) {
+          const fn = pendingSaveFn;
+          setPendingSaveFn(null);
+          fn();
+        }
+      }
+    } catch {
+      setShowSaveConsent(false);
+    }
+  };
+
   const sendMessage = async (textToSend) => {
     const query = (textToSend ?? input).trim();
     if (!query) return;
@@ -237,12 +318,13 @@ export default function App() {
     try {
       const res = await fetch(`${API_BASE}/ask`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ question: query, language })
       });
       const data = await res.json();
       const botMsg = {
         sender: 'bot',
+        question: query,
         text: data.answer,
         source: data.source_url,
         date: data.last_verified,
@@ -384,12 +466,10 @@ export default function App() {
         name: '',
         phone: '',
         password: '',
-        state: 'Odisha',
         district: '',
-        village: '',
-        preferred_crop: '',
-        land_size: ''
+        preferred_crop: ''
       });
+      if (data.user?.district) setWeatherArea(data.user.district);
     } catch {
       setAuthError('Cannot reach backend server.');
     }
@@ -486,6 +566,12 @@ export default function App() {
       (m.market || '').toLowerCase().includes(q) ||
       (m.district || '').toLowerCase().includes(q)
     );
+  }).sort((a, b) => {
+    const pref = (user?.preferred_crop || '').trim().toLowerCase();
+    if (!pref) return 0;
+    const aMatch = (a.commodity || '').toLowerCase().includes(pref) ? 1 : 0;
+    const bMatch = (b.commodity || '').toLowerCase().includes(pref) ? 1 : 0;
+    return bMatch - aMatch;
   });
 
   useEffect(() => {
@@ -612,6 +698,22 @@ export default function App() {
         </div>
       )}
 
+      {/* PERSONALISED FARMER BAR (only shown when signed in) */}
+      {user && (
+        <div className="consent-bar" style={{ background: '#eef8c8', borderColor: '#c5e83a' }}>
+          <div>
+            <strong>🌾 Welcome, {user.name}</strong>
+            {user.district && <> • 📍 {user.district}</>}
+            {user.preferred_crop && <> • 🌱 {user.preferred_crop}</>}
+          </div>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <button className="nav-link-btn active" onClick={() => scrollToWorkspace('weather')}>My District Weather</button>
+            <button className="nav-link-btn active" onClick={() => scrollToWorkspace('mandi')}>My Crop Price</button>
+            <button className="nav-link-btn active" onClick={() => scrollToWorkspace('schemes')}>My Schemes ({mySchemes.length})</button>
+          </div>
+        </div>
+      )}
+
       {/* SOLUTIONS & INTERACTIVE WORKSPACE */}
       <section className="solutions-section" ref={workspaceRef}>
         <div className="section-header">
@@ -683,13 +785,38 @@ export default function App() {
                         )}
                       </div>
                       {m.sender === 'bot' && (
-                        <button
-                          className="speak-btn"
-                          onClick={() => speakText(m.text, language, idx, true)}
-                          title={speakingIdx === idx ? 'Stop' : 'Listen'}
-                        >
-                          {speakingIdx === idx ? '⏹️' : '🔊'}
-                        </button>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                          <button
+                            className="speak-btn"
+                            onClick={() => speakText(m.text, language, idx, true)}
+                            title={speakingIdx === idx ? 'Stop' : 'Listen'}
+                          >
+                            {speakingIdx === idx ? '⏹️' : '🔊'}
+                          </button>
+                          {!m.isWelcome && m.question && (
+                            <button
+                              className="speak-btn"
+                              title="Save Q&A to Profile"
+                              onClick={() =>
+                                withSaveConsent(async () => {
+                                  const res = await fetch(`${API_BASE}/user/qa`, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+                                    body: JSON.stringify({
+                                      question: m.question,
+                                      answer: m.text,
+                                      language,
+                                      source_url: m.source || ''
+                                    })
+                                  });
+                                  if (res.ok) setSavedQa((await res.json()).items || []);
+                                })
+                              }
+                            >
+                              💾
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
                   ))}
@@ -708,6 +835,41 @@ export default function App() {
                   />
                   <button className="cta-lime small" onClick={() => sendMessage()}>Send</button>
                 </div>
+
+                {user && savedQa.length > 0 && (
+                  <div className="mini-card" style={{ marginTop: '0.5rem' }}>
+                    <h4>💾 Saved Questions &amp; Answers ({savedQa.length})</h4>
+                    {savedQa.map((item) => (
+                      <div key={item.id} style={{ borderTop: '1px solid #eef0ec', paddingTop: '0.5rem', marginTop: '0.4rem' }}>
+                        <p><strong>Q:</strong> {item.question}</p>
+                        <p><strong>A:</strong> {item.answer}</p>
+                        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginTop: '0.25rem' }}>
+                          <button
+                            type="button"
+                            className="cta-lime small"
+                            onClick={() => speakText(item.answer, item.language || language, `saved-${item.id}`, true)}
+                          >
+                            {speakingIdx === `saved-${item.id}` ? '⏹️ Stop' : '🔊 Replay Answer'}
+                          </button>
+                          <button
+                            type="button"
+                            className="link-btn"
+                            onClick={async () => {
+                              const res = await fetch(`${API_BASE}/user/qa/${item.id}`, {
+                                method: 'DELETE',
+                                headers: authHeaders()
+                              });
+                              if (res.ok) setSavedQa((await res.json()).items || []);
+                            }}
+                          >
+                            Delete
+                          </button>
+                          <small className="source-tag">{item.saved_at}</small>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -727,18 +889,71 @@ export default function App() {
                   ))}
                 </div>
 
-                <h3 style={{ marginTop: '1rem' }}>🏛️ Verified Government Schemes</h3>
+                <h3 style={{ marginTop: '1rem' }}>🏛️ Verified Government Schemes &amp; Document Checklist</h3>
                 <div className="mini-grid">
-                  {schemes.map((s, idx) => (
-                    <div key={s.id || idx} className="mini-card">
-                      <span className="badge info">{s.level || 'central'}</span>
-                      <h4>{s.scheme}</h4>
-                      <p>{s.content?.slice(0, 180)}...</p>
-                      <small className="source-tag">
-                        Source: <a href={s.source_url} target="_blank" rel="noreferrer">{s.source_url}</a> • Verified: {s.last_verified}
-                      </small>
-                    </div>
-                  ))}
+                  {schemes.map((s, idx) => {
+                    const savedEntry = mySchemes.find((ms) => ms.scheme_id === s.id);
+                    const isSaved = Boolean(savedEntry);
+                    const checkedDocs = savedEntry?.checked_docs || [];
+                    return (
+                      <div key={s.id || idx} className="mini-card">
+                        <div className="panel-top">
+                          <span className="badge info">{s.level || 'central'}</span>
+                          <button
+                            type="button"
+                            className="link-btn"
+                            onClick={() =>
+                              withSaveConsent(async () => {
+                                const res = await fetch(`${API_BASE}/user/schemes/toggle`, {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json', ...authHeaders() },
+                                  body: JSON.stringify({ scheme_id: s.id })
+                                });
+                                if (res.ok) setMySchemes((await res.json()).saved || []);
+                              })
+                            }
+                          >
+                            {isSaved ? '✅ Saved in My Schemes' : '📌 Save to My Schemes'}
+                          </button>
+                        </div>
+                        <h4>{s.scheme}</h4>
+                        <p>{s.content?.slice(0, 160)}...</p>
+                        <p style={{ fontSize: '0.8rem', color: '#1b5e20', fontWeight: 600 }}>
+                          {s.qualification_note || 'You may qualify — confirm eligibility and documents on the official portal.'}
+                        </p>
+                        {s.documents_required?.length > 0 && (
+                          <div style={{ marginTop: '0.35rem', borderTop: '1px solid #f1f5f9', paddingTop: '0.35rem' }}>
+                            <strong style={{ fontSize: '0.82rem' }}>Documents Checklist:</strong>
+                            {s.documents_required.map((doc) => {
+                              const checked = checkedDocs.includes(doc);
+                              return (
+                                <label key={doc} style={{ display: 'flex', gap: '0.4rem', alignItems: 'flex-start', fontSize: '0.8rem', marginTop: '0.2rem', cursor: 'pointer' }}>
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() =>
+                                      withSaveConsent(async () => {
+                                        const res = await fetch(`${API_BASE}/user/schemes/doc`, {
+                                          method: 'POST',
+                                          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+                                          body: JSON.stringify({ scheme_id: s.id, document: doc })
+                                        });
+                                        if (res.ok) setMySchemes((await res.json()).saved || []);
+                                      })
+                                    }
+                                  />
+                                  <span style={{ textDecoration: checked ? 'line-through' : 'none', color: checked ? '#6b7280' : '#182218' }}>{doc}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )}
+                        <small className="source-tag">
+                          Source: <a href={s.source_url} target="_blank" rel="noreferrer">{s.source_url}</a> • Verified: {s.last_verified}
+                        </small>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -798,19 +1013,22 @@ export default function App() {
                     <div className="panel-top">
                       <h4>🌱 {diseaseResult.plant_or_tree || diseaseResult.crop} — {diseaseResult.disease}</h4>
                       <span className="badge info">
-                        {Math.round((diseaseResult.confidence || 0) * 100)}% confidence
+                        {diseaseResult.confidence_label || (diseaseResult.known_well ? 'Possible Match' : 'Uncertain — Call Helpline')}
                       </span>
                     </div>
+                    <p style={{ background: '#fff7ed', border: '1px solid #fed7aa', padding: '0.55rem 0.75rem', borderRadius: '8px', fontSize: '0.86rem' }}>
+                      <strong>⚠️ {diseaseResult.helpline_notice || diseaseResult.disclaimer}</strong>
+                    </p>
                     <p><strong>Plant / Tree:</strong> {diseaseResult.plant_or_tree || diseaseResult.crop} • <strong>Severity:</strong> {diseaseResult.severity}</p>
-                    <p><strong>Treatment:</strong> {diseaseResult.treatment}</p>
+                    <p><strong>Guidance:</strong> {diseaseResult.treatment}</p>
                     <p><strong>Prevention:</strong> {diseaseResult.prevention}</p>
-                    {diseaseResult.top_predictions?.length > 0 && (
+                    {diseaseResult.top_two?.length > 0 && (
                       <p>
-                        <strong>Top Matches:</strong>{' '}
-                        {diseaseResult.top_predictions.map((p) => `${p.label} (${Math.round(p.confidence * 100)}%)`).join(' • ')}
+                        <strong>Top-2 Possible Results:</strong>{' '}
+                        {diseaseResult.top_two.map((p) => p.label).join(' | ')}
                       </p>
                     )}
-                    <div style={{ marginTop: '0.4rem' }}>
+                    <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.4rem', alignItems: 'center' }}>
                       <button
                         type="button"
                         className="cta-lime small"
@@ -820,8 +1038,67 @@ export default function App() {
                       >
                         {speakingIdx === 'disease' ? '⏹️ Stop Voice' : '🔊 Speak Result'}
                       </button>
+                      <a href="tel:18001801551" className="kcc-btn-inline">📞 Call Kisan Call Centre (1800-180-1551)</a>
                     </div>
-                    <small className="source-tag">{diseaseResult.model} • {diseaseResult.disclaimer}</small>
+                    <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
+                      <input
+                        type="text"
+                        placeholder="Optional note (e.g. North plot, 2 leaves)..."
+                        value={scanNote}
+                        onChange={(e) => setScanNote(e.target.value)}
+                        style={{ flex: 1, minWidth: '180px', padding: '0.45rem 0.75rem', borderRadius: '8px', border: '1px solid #d1d5db' }}
+                      />
+                      <button
+                        type="button"
+                        className="cta-lime small"
+                        onClick={() =>
+                          withSaveConsent(async () => {
+                            const res = await fetch(`${API_BASE}/user/scans`, {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json', ...authHeaders() },
+                              body: JSON.stringify({
+                                plant_or_tree: diseaseResult.plant_or_tree || diseaseResult.crop,
+                                possible_condition: diseaseResult.disease,
+                                top_two: diseaseResult.top_two || [],
+                                note: scanNote
+                              })
+                            });
+                            if (res.ok) {
+                              setScanHistory((await res.json()).items || []);
+                              setScanNote('');
+                            }
+                          })
+                        }
+                      >
+                        📝 Save Result (No Photo Stored)
+                      </button>
+                    </div>
+                    <small className="source-tag">{diseaseResult.model}</small>
+                  </div>
+                )}
+
+                {user && scanHistory.length > 0 && (
+                  <div className="mini-card">
+                    <h4>📋 My Leaf Scan History ({scanHistory.length})</h4>
+                    {scanHistory.map((sc) => (
+                      <div key={sc.id} style={{ borderTop: '1px solid #eef0ec', paddingTop: '0.45rem', marginTop: '0.35rem' }}>
+                        <p><strong>{sc.date}</strong> — {sc.plant_or_tree}: {sc.possible_condition}</p>
+                        {sc.note && <p style={{ fontSize: '0.82rem', color: '#4b5563' }}>Note: {sc.note}</p>}
+                        <button
+                          type="button"
+                          className="link-btn"
+                          onClick={async () => {
+                            const res = await fetch(`${API_BASE}/user/scans/${sc.id}`, {
+                              method: 'DELETE',
+                              headers: authHeaders()
+                            });
+                            if (res.ok) setScanHistory((await res.json()).items || []);
+                          }}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
@@ -957,7 +1234,11 @@ export default function App() {
                 <div className="mini-grid">
                   {filteredMandiRecords.map((m, idx) => (
                     <div key={idx} className="mini-card">
-                      <span className="badge info">{m.category || 'Mandi'} • {m.market}</span>
+                      <span className="badge info">
+                        {user?.preferred_crop && (m.commodity || '').toLowerCase().includes(user.preferred_crop.toLowerCase())
+                          ? `⭐ Your Crop • ${m.market}`
+                          : `${m.category || 'Mandi'} • ${m.market}`}
+                      </span>
                       <h4>{m.commodity} ({m.variety || 'Local'})</h4>
                       <p style={{ fontSize: '1.15rem', fontWeight: 700, color: '#1b5e20' }}>
                         ₹{m.modal_price}/qtl (~₹{Math.round(Number(m.modal_price) / 100)}/kg)
@@ -1110,28 +1391,10 @@ export default function App() {
                   />
                   <input
                     type="text"
-                    placeholder="Village / Block"
-                    value={authForm.village}
-                    onChange={(e) => setAuthForm({ ...authForm, village: e.target.value })}
-                  />
-                  <input
-                    type="text"
-                    placeholder="Crop you want to grow (e.g. Paddy, Moong)"
+                    placeholder="Crop you grow (e.g. Paddy, Tomato, Mango)"
                     required
                     value={authForm.preferred_crop}
                     onChange={(e) => setAuthForm({ ...authForm, preferred_crop: e.target.value })}
-                  />
-                  <input
-                    type="text"
-                    placeholder="Land Size (e.g. 2 Acres)"
-                    value={authForm.land_size}
-                    onChange={(e) => setAuthForm({ ...authForm, land_size: e.target.value })}
-                  />
-                  <input
-                    type="text"
-                    placeholder="State (e.g. Odisha)"
-                    value={authForm.state}
-                    onChange={(e) => setAuthForm({ ...authForm, state: e.target.value })}
                   />
                 </>
               )}
@@ -1167,6 +1430,25 @@ export default function App() {
                 {authMode === 'login' ? 'Sign Up' : 'Login'}
               </button>
             </p>
+          </div>
+        </div>
+      )}
+      {showSaveConsent && (
+        <div className="modal-backdrop" onClick={() => setShowSaveConsent(false)}>
+          <div className="auth-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="panel-top">
+              <h3>🔒 {(DATA_CONSENT_TEXT[language] || DATA_CONSENT_TEXT['en-IN']).title}</h3>
+              <button className="speak-btn" onClick={() => setShowSaveConsent(false)}>✕</button>
+            </div>
+            <p style={{ fontSize: '0.92rem', color: '#374151' }}>
+              {(DATA_CONSENT_TEXT[language] || DATA_CONSENT_TEXT['en-IN']).body}
+            </p>
+            <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+              <button type="button" className="link-btn" onClick={() => setShowSaveConsent(false)}>Cancel</button>
+              <button type="button" className="cta-lime small" onClick={acceptSaveConsent}>
+                {(DATA_CONSENT_TEXT[language] || DATA_CONSENT_TEXT['en-IN']).agree}
+              </button>
+            </div>
           </div>
         </div>
       )}
