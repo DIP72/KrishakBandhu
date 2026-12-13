@@ -1,7 +1,16 @@
+Backend/venv/
 backend/venv/
+Backend/chroma_db/
 backend/chroma_db/
+Backend/scripts/
 backend/scripts/
+Backend/.env
 backend/.env
+Backend/models/clip_plant/text_model_quantized.onnx
+backend/models/clip_plant/text_model_quantized.onnx
+Backend/models/clip_plant/tokenizer.json
+backend/models/clip_plant/tokenizer.json
+Frontend/node_modules/
 frontend/node_modules/
 scripts/legacy/
 .env
