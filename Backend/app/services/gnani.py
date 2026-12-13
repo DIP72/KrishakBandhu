@@ -98,25 +98,53 @@ def gnani_evon_answer(question: str, language: str, scheme_context: str) -> str 
 
 
 def gnani_tts_wav(text: str, language: str, voice: str = "Shivani") -> bytes | None:
-    """Generate 24kHz WAV speech via Gnani Timbre (timbre-v3.0)."""
+    """Generate speech via Gnani Timbre (timbre-v3.0), or edge-tts fallback."""
     key = get_gnani_key()
-    if not key or language not in TIMBRE_LANGUAGES or not text.strip():
-        return None
-    try:
-        resp = requests.post(
-            f"{GNANI_BASE}/api/v1/tts/inference",
-            headers={"X-API-Key-ID": key, "Content-Type": "application/json"},
-            json={
-                "text": text[:2000],
-                "voice": voice,
-                "model": GNANI_TTS_MODEL,
-                "language": language,
-                "audio_config": {"sample_rate": 24000, "container": "wav"},
-            },
-            timeout=30,
-        )
-        if resp.ok and resp.content[:4] == b"RIFF":
-            return resp.content
-    except Exception:
-        pass
+    if key and language in TIMBRE_LANGUAGES and text.strip():
+        try:
+            resp = requests.post(
+                f"{GNANI_BASE}/api/v1/tts/inference",
+                headers={"X-API-Key-ID": key, "Content-Type": "application/json"},
+                json={
+                    "text": text[:2000],
+                    "voice": voice,
+                    "model": GNANI_TTS_MODEL,
+                    "language": language,
+                    "audio_config": {"sample_rate": 24000, "container": "wav"},
+                },
+                timeout=20,
+            )
+            if resp.ok and resp.content[:4] == b"RIFF":
+                return resp.content
+        except Exception:
+            pass
+
+    # Fallback to edge-tts neural voices (supports Odia, Hindi, English, Bengali, Telugu, Marathi)
+    edge_voices = {
+        "or-IN": "or-IN-SubhasiniNeural",
+        "hi-IN": "hi-IN-SwaraNeural",
+        "en-IN": "en-IN-NeerjaNeural",
+        "bn-IN": "bn-IN-TanishaaNeural",
+        "te-IN": "te-IN-ShrutiNeural",
+        "mr-IN": "mr-IN-AarohiNeural",
+    }
+    edge_voice = edge_voices.get(language)
+    if edge_voice and text.strip():
+        try:
+            import asyncio
+            import edge_tts
+
+            async def _synth() -> bytes:
+                comm = edge_tts.Communicate(text[:2000], edge_voice)
+                chunks = []
+                async for chunk in comm.stream():
+                    if chunk["type"] == "audio":
+                        chunks.append(chunk["data"])
+                return b"".join(chunks)
+
+            audio_bytes = asyncio.run(_synth())
+            if audio_bytes:
+                return audio_bytes
+        except Exception:
+            pass
     return None

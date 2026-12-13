@@ -1,6 +1,12 @@
 import { useState, useEffect, useRef } from 'react';
 import './index.css';
-import { LANGUAGES, TRANSLATIONS } from './translations';
+import {
+  LANGUAGES,
+  TRANSLATIONS,
+  formatWeatherSpeech,
+  formatMandiSpeech,
+  formatDiseaseSpeech
+} from './translations';
 
 const API_BASE = 'http://localhost:8000/api';
 
@@ -65,7 +71,9 @@ export default function App() {
   // Leaf Disease Detection
   const [leafFile, setLeafFile] = useState(null);
   const [leafPreview, setLeafPreview] = useState('');
+  const [leafCrop, setLeafCrop] = useState('auto');
   const [diseaseResult, setDiseaseResult] = useState(null);
+  const [diseaseError, setDiseaseError] = useState('');
   const [analyzingLeaf, setAnalyzingLeaf] = useState(false);
 
   // Weather
@@ -74,8 +82,9 @@ export default function App() {
   const [showCitySuggestions, setShowCitySuggestions] = useState(false);
   const [weather, setWeather] = useState(null);
 
-  // OGD Mandi / Vegetable Prices
+  // OGD Mandi / Fruit & Vegetable Prices
   const [mandiQuery, setMandiQuery] = useState('');
+  const [mandiCategory, setMandiCategory] = useState('All');
   const [mandiData, setMandiData] = useState({ source: '', records: [] });
 
   const INDIA_CITIES = [
@@ -87,13 +96,20 @@ export default function App() {
 
   const heroRef = useRef(null);
   const workspaceRef = useRef(null);
+  const speechRequestIdRef = useRef(0);
+  const ttsAbortRef = useRef(null);
 
   const scrollToWorkspace = (tabId) => {
     if (tabId) setActiveTab(tabId);
     workspaceRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
-  const stopSpeaking = () => {
+  const stopSpeaking = (bumpId = true) => {
+    if (bumpId) speechRequestIdRef.current += 1;
+    if (ttsAbortRef.current) {
+      ttsAbortRef.current.abort();
+      ttsAbortRef.current = null;
+    }
     if (currentAudioRef.current) {
       currentAudioRef.current.pause();
       currentAudioRef.current.currentTime = 0;
@@ -115,41 +131,60 @@ export default function App() {
       return;
     }
 
-    stopSpeaking();
+    stopSpeaking(true);
+    const requestId = speechRequestIdRef.current;
+    const controller = new AbortController();
+    ttsAbortRef.current = controller;
     setSpeakingIdx(idx);
 
-    // Try Gnani Timbre TTS first for supported Indian languages
-    if (langCode !== 'or-IN') {
-      try {
-        const res = await fetch(`${API_BASE}/voice/tts`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text, language: langCode })
-        });
-        if (res.ok) {
-          const blob = await res.blob();
-          const url = URL.createObjectURL(blob);
-          const audio = new Audio(url);
-          currentAudioRef.current = audio;
-          audio.onended = () => {
-            URL.revokeObjectURL(url);
-            if (currentAudioRef.current === audio) currentAudioRef.current = null;
-            setSpeakingIdx(null);
-          };
-          audio.onerror = () => {
-            URL.revokeObjectURL(url);
-            setSpeakingIdx(null);
-          };
-          await audio.play();
-          return;
-        }
-      } catch {
-        // Fallback to browser speechSynthesis below
+    // Try backend TTS first (Gnani Timbre or edge-tts) for ALL selected languages including Odia
+    try {
+      const res = await fetch(`${API_BASE}/voice/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, language: langCode }),
+        signal: controller.signal
+      });
+      if (requestId !== speechRequestIdRef.current) return;
+      if (res.ok) {
+        const blob = await res.blob();
+        if (requestId !== speechRequestIdRef.current) return;
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        stopSpeaking(false);
+        setSpeakingIdx(idx);
+        currentAudioRef.current = audio;
+        audio.onended = () => {
+          URL.revokeObjectURL(url);
+          if (currentAudioRef.current === audio) currentAudioRef.current = null;
+          setSpeakingIdx(null);
+        };
+        audio.onerror = () => {
+          URL.revokeObjectURL(url);
+          setSpeakingIdx(null);
+        };
+        await audio.play();
+        return;
       }
+    } catch {
+      if (requestId !== speechRequestIdRef.current) return;
+      // Fallback to browser speechSynthesis below
     }
 
+    if (requestId !== speechRequestIdRef.current) return;
+
     if ('speechSynthesis' in window) {
-      const voices = window.speechSynthesis.getVoices();
+      let voices = window.speechSynthesis.getVoices();
+      if (voices.length === 0) {
+        await new Promise((resolve) => {
+          window.speechSynthesis.onvoiceschanged = () => resolve();
+          setTimeout(resolve, 400);
+        });
+        voices = window.speechSynthesis.getVoices();
+      }
+      if (requestId !== speechRequestIdRef.current) return;
+
+      window.speechSynthesis.cancel();
       const matchedVoice =
         voices.find((v) => v.lang.toLowerCase() === langCode.toLowerCase()) ||
         voices.find((v) => v.lang.toLowerCase().startsWith(langCode.split('-')[0])) ||
@@ -158,10 +193,14 @@ export default function App() {
 
       const utterance = new SpeechSynthesisUtterance(text);
       if (matchedVoice) utterance.voice = matchedVoice;
-      utterance.lang = matchedVoice ? matchedVoice.lang : langCode;
+      utterance.lang = langCode;
       utterance.rate = 0.95;
-      utterance.onend = () => setSpeakingIdx(null);
-      utterance.onerror = () => setSpeakingIdx(null);
+      utterance.onend = () => {
+        if (requestId === speechRequestIdRef.current) setSpeakingIdx(null);
+      };
+      utterance.onerror = () => {
+        if (requestId === speechRequestIdRef.current) setSpeakingIdx(null);
+      };
       window.speechSynthesis.speak(utterance);
     } else {
       setSpeakingIdx(null);
@@ -189,11 +228,8 @@ export default function App() {
         date: data.last_verified,
         unsure: data.unsure
       };
-      setMessages((prev) => {
-        const next = [...prev, botMsg];
-        speakText(data.answer, language, next.length - 1, false);
-        return next;
-      });
+      setMessages((prev) => [...prev, botMsg]);
+      speakText(data.answer, language, messages.length + 1, false);
     } catch {
       setMessages((prev) => [
         ...prev,
@@ -281,39 +317,36 @@ export default function App() {
     setLeafFile(file);
     setLeafPreview(URL.createObjectURL(file));
     setDiseaseResult(null);
+    setDiseaseError('');
   };
 
   const analyzeLeaf = async () => {
     if (!leafFile) return;
     setAnalyzingLeaf(true);
+    setDiseaseError('');
     try {
       const formData = new FormData();
       formData.append('file', leafFile);
+      formData.append('crop', leafCrop);
       const res = await fetch(`${API_BASE}/detect-disease`, {
         method: 'POST',
         body: formData
       });
       const data = await res.json();
+      if (!res.ok) {
+        setDiseaseError(data.detail || 'Could not process image. Try a JPG or PNG leaf photo.');
+        return;
+      }
       setDiseaseResult(data);
       if (voiceEnabled && data?.disease) {
-        const msg = `Detected plant: ${data.plant_or_tree || data.crop}. Condition: ${data.disease} with ${Math.round((data.confidence || 0) * 100)} percent confidence. ${data.treatment}`;
-        speakText(msg, language, 'disease', false);
+        speakText(formatDiseaseSpeech(data, language), language, 'disease', false);
       }
     } catch {
-      alert('Could not reach backend server. Make sure FastAPI is running on port 8000.');
+      setDiseaseError('Could not reach backend server. Make sure FastAPI is running on port 8000.');
     } finally {
       setAnalyzingLeaf(false);
     }
   };
-
-  useEffect(() => {
-    if (activeTab === 'mandi') {
-      fetch(`${API_BASE}/mandi-prices?commodity=${encodeURIComponent(mandiQuery)}&state=Odisha`)
-        .then((r) => r.json())
-        .then(setMandiData)
-        .catch(() => {});
-    }
-  }, [activeTab, mandiQuery]);
 
   useEffect(() => {
     if (activeTab === 'schemes') {
@@ -334,26 +367,29 @@ export default function App() {
 
   useEffect(() => {
     if (activeTab === 'mandi') {
-      fetch(`${API_BASE}/mandi-prices?commodity=${encodeURIComponent(mandiQuery)}&state=Odisha`)
+      fetch(`${API_BASE}/mandi-prices?commodity=${encodeURIComponent(mandiQuery)}&category=${encodeURIComponent(mandiCategory)}&state=Odisha`)
         .then((r) => r.json())
         .then(setMandiData)
         .catch(() => {});
     }
-  }, [activeTab, mandiQuery]);
+  }, [activeTab, mandiQuery, mandiCategory]);
 
   useEffect(() => {
-    if (activeTab === 'weather') {
-      fetch(`${API_BASE}/weather?area=${encodeURIComponent(weatherArea)}`)
-        .then((r) => r.json())
-        .then((data) => {
-          setWeather(data);
-          if (voiceEnabled && data?.area) {
-            const summary = `Weather in ${data.area}: ${data.temp}, ${data.condition}. Humidity ${data.humidity}, wind ${data.wind}. ${data.advisory}`;
-            speakText(summary, language, 'weather', false);
-          }
-        })
-        .catch(() => {});
-    }
+    if (activeTab !== 'weather') return;
+    let cancelled = false;
+    fetch(`${API_BASE}/weather?area=${encodeURIComponent(weatherArea)}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        setWeather(data);
+        if (voiceEnabled && data?.area) {
+          speakText(formatWeatherSpeech(data, language), language, 'weather', false);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [activeTab, weatherArea]);
 
   return (
@@ -597,6 +633,29 @@ export default function App() {
               <div className="panel-inner">
                 <h3>🌿 Leaf Disease Detection (ML)</h3>
                 <div className="upload-box">
+                  <select className="lang-pill dark" value={leafCrop} onChange={(e) => setLeafCrop(e.target.value)}>
+                    <option value="auto">Auto-Detect Plant / Tree (AI)</option>
+                    <option value="Mango Tree">Mango Tree</option>
+                    <option value="Banana Plant">Banana Plant</option>
+                    <option value="Rice / Paddy">Rice / Paddy</option>
+                    <option value="Neem Tree">Neem Tree</option>
+                    <option value="Coconut Palm">Coconut Palm</option>
+                    <option value="Guava Tree">Guava Tree</option>
+                    <option value="Papaya Tree">Papaya Tree</option>
+                    <option value="Lemon / Citrus / Orange Tree">Lemon / Citrus / Orange</option>
+                    <option value="Banyan Tree">Banyan Tree</option>
+                    <option value="Peepal Tree">Peepal Tree</option>
+                    <option value="Tulsi (Holy Basil)">Tulsi (Holy Basil)</option>
+                    <option value="Rose Plant">Rose Plant</option>
+                    <option value="Wheat">Wheat</option>
+                    <option value="Tomato Plant">Tomato</option>
+                    <option value="Potato Plant">Potato</option>
+                    <option value="Brinjal / Eggplant">Brinjal / Eggplant</option>
+                    <option value="Chilli / Bell Pepper">Chilli / Bell Pepper</option>
+                    <option value="Okra (Bhindi)">Okra (Bhindi)</option>
+                    <option value="Corn / Maize">Corn / Maize</option>
+                    <option value="Apple Tree">Apple Tree</option>
+                  </select>
                   <input type="file" accept="image/*" onChange={handleLeafSelect} />
                   {leafPreview && (
                     <img src={leafPreview} alt="Uploaded leaf preview" className="leaf-preview" />
@@ -608,6 +667,7 @@ export default function App() {
                   >
                     {analyzingLeaf ? 'Analyzing...' : 'Analyze Leaf'}
                   </button>
+                  {diseaseError && <p className="auth-error">{diseaseError}</p>}
                 </div>
 
                 {diseaseResult && (
@@ -632,8 +692,7 @@ export default function App() {
                         type="button"
                         className="cta-lime small"
                         onClick={() => {
-                          const msg = `Detected plant: ${diseaseResult.plant_or_tree || diseaseResult.crop}. Condition: ${diseaseResult.disease}. ${diseaseResult.treatment}`;
-                          speakText(msg, language, 'disease', true);
+                          speakText(formatDiseaseSpeech(diseaseResult, language), language, 'disease', true);
                         }}
                       >
                         {speakingIdx === 'disease' ? '⏹️ Stop Voice' : '🔊 Speak Result'}
@@ -725,8 +784,7 @@ export default function App() {
                         type="button"
                         className="cta-lime small"
                         onClick={() => {
-                          const summary = `Weather in ${weather.area}: ${weather.temp}, ${weather.condition}. Humidity ${weather.humidity}, wind ${weather.wind}. ${weather.advisory}`;
-                          speakText(summary, language, 'weather', true);
+                          speakText(formatWeatherSpeech(weather, language), language, 'weather', true);
                         }}
                       >
                         {speakingIdx === 'weather' ? '⏹️ Stop Voice' : '🔊 Speak Weather'}
@@ -744,26 +802,31 @@ export default function App() {
             {activeTab === 'mandi' && (
               <div className="panel-inner">
                 <div className="panel-top">
-                  <h3>🛒 {t.solMandi || 'Vegetable & Mandi Prices (OGD)'}</h3>
-                  {mandiData.records?.length > 0 && (
-                    <button
-                      type="button"
-                      className="cta-lime small"
-                      onClick={() => {
-                        const top = mandiData.records[0];
-                        const perKg = top.modal_price ? Math.round(Number(top.modal_price) / 100) : '';
-                        const msg = `${top.commodity} price at ${top.market}: Modal ${top.modal_price} rupees per quintal, around ${perKg} rupees per kg.`;
-                        speakText(msg, language, 'mandi', true);
-                      }}
-                    >
-                      {speakingIdx === 'mandi' ? '⏹️ Stop Voice' : '🔊 Speak Price'}
-                    </button>
-                  )}
+                  <h3>🛒 {t.solMandi || 'Fruits, Vegetables & Mandi Prices (OGD)'}</h3>
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <select className="lang-pill dark" value={mandiCategory} onChange={(e) => setMandiCategory(e.target.value)}>
+                      <option value="All">All (Fruits &amp; Vegetables)</option>
+                      <option value="Fruit">Fruits</option>
+                      <option value="Vegetable">Vegetables</option>
+                      <option value="Grain/Pulse">Grains &amp; Pulses</option>
+                    </select>
+                    {mandiData.records?.length > 0 && (
+                      <button
+                        type="button"
+                        className="cta-lime small"
+                        onClick={() => {
+                          speakText(formatMandiSpeech(mandiData.records[0], language), language, 'mandi', true);
+                        }}
+                      >
+                        {speakingIdx === 'mandi' ? '⏹️ Stop Voice' : '🔊 Speak Price'}
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="chat-controls">
                   <input
                     type="text"
-                    placeholder="Search vegetable or crop (e.g. Tomato, Onion, Potato, Brinjal, Paddy)..."
+                    placeholder="Search fruit, vegetable, or crop (e.g. Banana, Mango, Apple, Tomato, Onion)..."
                     value={mandiQuery}
                     onChange={(e) => setMandiQuery(e.target.value)}
                   />
@@ -771,7 +834,7 @@ export default function App() {
                 <div className="mini-grid">
                   {mandiData.records?.map((m, idx) => (
                     <div key={idx} className="mini-card">
-                      <span className="badge info">{m.market}</span>
+                      <span className="badge info">{m.category || 'Mandi'} • {m.market}</span>
                       <h4>{m.commodity} ({m.variety || 'Local'})</h4>
                       <p style={{ fontSize: '1.15rem', fontWeight: 700, color: '#1b5e20' }}>
                         ₹{m.modal_price}/qtl (~₹{Math.round(Number(m.modal_price) / 100)}/kg)

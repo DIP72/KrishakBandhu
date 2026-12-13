@@ -36,8 +36,8 @@ export const TRANSLATIONS = {
     solDiseaseDesc: 'Upload a photo of a crop leaf or stem to screen for common diseases and get preliminary treatment & prevention guidance.',
     solWeather: 'Local Weather (OpenWeather / IMD)',
     solWeatherDesc: 'Check temperature, humidity, wind, and verified farming advisories for any city or district.',
-    solMandi: 'Vegetable & Mandi Prices (OGD)',
-    solMandiDesc: 'Check real Agmarknet / data.gov.in wholesale prices per quintal and per kg for vegetables and crops.',
+    solMandi: 'Fruits, Vegetables & Mandi Prices (OGD)',
+    solMandiDesc: 'Check real Agmarknet / data.gov.in wholesale prices per quintal and per kg for fruits, vegetables, and crops.',
     solHelpline: 'Farmer Helpline Numbers',
     solHelplineDesc: 'One-tap toll-free helpline numbers for Kisan Call Centre, PM-KISAN, and Odisha Agriculture.',
     voiceReply: 'Voice Reply',
@@ -81,8 +81,8 @@ export const TRANSLATIONS = {
     solDiseaseDesc: 'ଫସଲ ପତ୍ରର ଫଟୋ ଅପଲୋଡ୍ କରି ରୋଗ ଏବଂ ପ୍ରାଥମିକ ଚିକିତ୍ସା ବିଷୟରେ ଜାଣନ୍ତୁ।',
     solWeather: 'ସ୍ଥାନୀୟ ପାଣିପାଗ',
     solWeatherDesc: 'ଆପଣଙ୍କ ଜିଲ୍ଲା କିମ୍ବା ସହରର ତାପମାତ୍ରା, ଆର୍ଦ୍ରତା ଏବଂ ପବନର ସୂଚନା ଦେଖନ୍ତୁ।',
-    solMandi: 'ପନିପରିବା ଓ ମଣ୍ଡି ଦର (OGD)',
-    solMandiDesc: 'Agmarknet / data.gov.in ରୁ ପନିପରିବା ଏବଂ ଫସଲର ସଠିକ୍ ମଣ୍ଡି ଦର ଦେଖନ୍ତୁ।',
+    solMandi: 'ଫଳ, ପନିପରିବା ଓ ମଣ୍ଡି ଦର (OGD)',
+    solMandiDesc: 'Agmarknet / data.gov.in ରୁ ଫଳ, ପନିପରିବା ଏବଂ ଫସଲର ସଠିକ୍ ମଣ୍ଡି ଦର ଦେଖନ୍ତୁ।',
     solHelpline: 'ଚାଷୀ ହେଲ୍ପଲାଇନ୍ ନମ୍ବର',
     solHelplineDesc: 'କିଷାନ କଲ୍ ସେଣ୍ଟର ଏବଂ କୃଷି ବିଭାଗର ଟୋଲ୍-ଫ୍ରି ନମ୍ବର।',
     voiceReply: 'ଭଏସ୍ ଉତ୍ତର',
@@ -126,8 +126,8 @@ export const TRANSLATIONS = {
     solDiseaseDesc: 'फसल की पत्ती की फोटो अपलोड करें और रोग व उपचार की जानकारी पाएं।',
     solWeather: 'स्थानीय मौसम',
     solWeatherDesc: 'किसी भी शहर या जिले का तापमान, नमी और कृषि सलाह देखें।',
-    solMandi: 'सब्जी और मंडी भाव (OGD)',
-    solMandiDesc: 'Agmarknet / data.gov.in से सब्जियों और फसलों के असली थोक मंडी भाव देखें।',
+    solMandi: 'फल, सब्जी और मंडी भाव (OGD)',
+    solMandiDesc: 'Agmarknet / data.gov.in से फलों, सब्जियों और फसलों के असली थोक मंडी भाव देखें।',
     solHelpline: 'किसान हेल्पलाइन नंबर',
     solHelplineDesc: 'किसान कॉल सेंटर और कृषि विभाग के टोल-फ्री हेल्पलाइन नंबर।',
     voiceReply: 'वॉइस उत्तर',
@@ -279,3 +279,60 @@ export const TRANSLATIONS = {
     helplineTitle: 'शेतकरी हेल्पलाइन क्रमांक'
   }
 };
+
+export function formatWeatherSpeech(w, lang) {
+  if (!w) return '';
+  switch (lang) {
+    case 'or-IN':
+      return `${w.area} ରେ ପାଣିପାଗ: ତାପମାତ୍ରା ${w.temp}, ଆର୍ଦ୍ରତା ${w.humidity}, ପବନ ${w.wind}।`;
+    case 'hi-IN':
+      return `${w.area} का मौसम: तापमान ${w.temp}, स्थिति ${w.condition}, नमी ${w.humidity}, हवा ${w.wind}।`;
+    case 'bn-IN':
+      return `${w.area}-এর আবহাওয়া: তাপমাত্রা ${w.temp}, আর্দ্রতা ${w.humidity}, বাতাস ${w.wind}।`;
+    case 'te-IN':
+      return `${w.area} వాతావరణం: ఉష్ణోగ్రత ${w.temp}, తేమ ${w.humidity}, గాలి ${w.wind}.`;
+    case 'mr-IN':
+      return `${w.area} चे हवामान: तापमान ${w.temp}, आर्द्रता ${w.humidity}, वारा ${w.wind}.`;
+    default:
+      return `Weather in ${w.area}: ${w.temp}, ${w.condition}. Humidity ${w.humidity}, wind ${w.wind}. ${w.advisory}`;
+  }
+}
+
+export function formatMandiSpeech(top, lang) {
+  if (!top) return '';
+  const perKg = top.modal_price ? Math.round(Number(top.modal_price) / 100) : '';
+  switch (lang) {
+    case 'or-IN':
+      return `${top.market} ରେ ${top.commodity} ର ମଣ୍ଡି ଦର କ୍ୱିଣ୍ଟାଲ ପିଛା ${top.modal_price} ଟଙ୍କା, କିଲୋ ପିଛା ପ୍ରାୟ ${perKg} ଟଙ୍କା।`;
+    case 'hi-IN':
+      return `${top.market} में ${top.commodity} का मंडी भाव ${top.modal_price} रुपये प्रति क्विंटल, लगभग ${perKg} रुपये प्रति किलो है।`;
+    case 'bn-IN':
+      return `${top.market}-এ ${top.commodity}-এর দর কুইন্টাল প্রতি ${top.modal_price} টাকা, কেজি প্রতি প্রায় ${perKg} টাকা।`;
+    case 'te-IN':
+      return `${top.market} లో ${top.commodity} ధర క్వింటాల్‌కు ${top.modal_price} రూపాయలు, కిలోకు సుమారు ${perKg} రూపాయలు.`;
+    case 'mr-IN':
+      return `${top.market} येथे ${top.commodity} चा भाव ${top.modal_price} रुपये प्रति क्विंटल, सुमारे ${perKg} रुपये प्रति किलो आहे.`;
+    default:
+      return `${top.commodity} price at ${top.market}: Modal ${top.modal_price} rupees per quintal, around ${perKg} rupees per kg.`;
+  }
+}
+
+export function formatDiseaseSpeech(d, lang) {
+  if (!d) return '';
+  const plant = d.plant_or_tree || d.crop;
+  const conf = Math.round((d.confidence || 0) * 100);
+  switch (lang) {
+    case 'or-IN':
+      return `ଚିହ୍ନଟ ହୋଇଥିବା ଗଛ: ${plant}। ଅବସ୍ଥା: ${d.disease} (${conf} ପ୍ରତିଶତ ନିଶ୍ଚିତତା)।`;
+    case 'hi-IN':
+      return `पहचाना गया पौधा: ${plant}। स्थिति: ${d.disease} (${conf} प्रतिशत विश्वास)।`;
+    case 'bn-IN':
+      return `শনাক্তকৃত গাছ: ${plant}। অবস্থা: ${d.disease}।`;
+    case 'te-IN':
+      return `గుర్తించిన మొక్క: ${plant}. పరిస్థితి: ${d.disease}.`;
+    case 'mr-IN':
+      return `ओळखलेले झाड: ${plant}. स्थिती: ${d.disease}.`;
+    default:
+      return `Detected plant: ${plant}. Condition: ${d.disease} with ${conf} percent confidence. ${d.treatment}`;
+  }
+}
