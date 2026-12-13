@@ -1,0 +1,12 @@
+{
+  "name": "krishakbandhu",
+  "private": true,
+  "version": "1.0.0",
+  "description": "KrishakBandhu - Odia-first voice assistant for Odisha farmers",
+  "scripts": {
+    "dev": "node dev.mjs",
+    "start": "node dev.mjs",
+    "backend": "cd backend && .\\venv\\Scripts\\python.exe -m uvicorn app.main:app --reload --port 8000",
+    "frontend": "npm --prefix frontend run dev"
+  }
+}

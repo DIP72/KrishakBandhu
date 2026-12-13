@@ -12,7 +12,7 @@ const API_BASE = 'http://localhost:8000/api';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('assistant');
-  const [language, setLanguage] = useState('or-IN');
+  const [language, setLanguage] = useState('bn-IN');
   const t = TRANSLATIONS[language] || TRANSLATIONS['en-IN'];
 
   const SOLUTIONS = [
@@ -29,7 +29,7 @@ export default function App() {
   const [messages, setMessages] = useState([
     {
       sender: 'bot',
-      text: 'ନମସ୍କାର! ସରକାରୀ କୃଷି ଯୋଜନା (PM-KISAN, CM-KISAN, PMFBY, KCC) ବିଷୟରେ ପଚାରନ୍ତୁ।',
+      text: 'নমস্কার! সরকারি কৃষি প্রকল্প (PM-KISAN, CM-KISAN, PMFBY, KCC), আবহাওয়া বা মান্ডির দাম সম্পর্কে বাংলায় জিজ্ঞাসা করুন।',
       source: 'https://agricoop.nic.in',
       date: '2026-12-13'
     }
@@ -238,19 +238,58 @@ export default function App() {
     }
   };
 
+  const startMicRecordingFallback = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      const chunks = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chunks.push(ev.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((tr) => tr.stop());
+        setListening(false);
+        const blob = new Blob(chunks, { type: 'audio/webm' });
+        const formData = new FormData();
+        formData.append('file', blob, 'voice.webm');
+        formData.append('language', language);
+        try {
+          const res = await fetch(`${API_BASE}/voice/stt`, { method: 'POST', body: formData });
+          const data = await res.json();
+          if (res.ok && data.transcript) {
+            sendMessage(data.transcript);
+          } else {
+            alert(data.detail || 'Could not transcribe Odia voice. Please type your question.');
+          }
+        } catch {
+          alert('Cannot reach backend STT service. Please type your question.');
+        }
+      };
+      recognitionRef.current = { stop: () => recorder.stop() };
+      recorder.start();
+      setListening(true);
+      setTimeout(() => {
+        if (recorder.state === 'recording') recorder.stop();
+      }, 8000);
+    } catch {
+      setListening(false);
+      alert('Microphone permission denied or unavailable.');
+    }
+  };
+
   const toggleListening = () => {
     if (!consentGiven) {
-      alert('Please accept the privacy consent first to use the microphone.');
-      return;
-    }
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      alert('Speech recognition is not supported in this browser. Please use Chrome or Edge.');
-      return;
+      setConsentGiven(true);
     }
     if (listening && recognitionRef.current) {
       recognitionRef.current.stop();
       setListening(false);
+      return;
+    }
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      startMicRecordingFallback();
       return;
     }
 
@@ -259,7 +298,12 @@ export default function App() {
     recognition.interimResults = false;
     recognition.onstart = () => setListening(true);
     recognition.onend = () => setListening(false);
-    recognition.onerror = () => setListening(false);
+    recognition.onerror = (ev) => {
+      setListening(false);
+      if (ev.error === 'language-not-supported' || ev.error === 'no-speech' || ev.error === 'service-not-allowed') {
+        startMicRecordingFallback();
+      }
+    };
     recognition.onresult = (e) => sendMessage(e.results[0][0].transcript);
 
     recognitionRef.current = recognition;
