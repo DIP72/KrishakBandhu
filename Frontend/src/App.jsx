@@ -26,14 +26,34 @@ export default function App() {
   const [consentGiven, setConsentGiven] = useState(false);
 
   // Voice Assistant
+  const WELCOME_MESSAGES = {
+    'bn-IN': 'নমস্কার! সরকারি কৃষি প্রকল্প (PM-KISAN, CM-KISAN, PMFBY, KCC), আবহাওয়া বা মান্ডির দাম সম্পর্কে বাংলায় জিজ্ঞাসা করুন।',
+    'or-IN': 'ନମସ୍କାର! ସରକାରୀ କୃଷି ଯୋଜନା (PM-KISAN, CM-KISAN, PMFBY, KCC), ପାଣିପାଗ କିମ୍ବା ମଣ୍ଡି ଦର ବିଷୟରେ ଓଡ଼ିଆରେ ପଚାରନ୍ତୁ।',
+    'hi-IN': 'नमस्ते! सरकारी कृषि योजनाओं (PM-KISAN, CM-KISAN, PMFBY, KCC), मौसम या मंडी भाव के बारे में हिंदी में पूछें।',
+    'en-IN': 'Namaskar! Ask me about government agricultural schemes (PM-KISAN, CM-KISAN, PMFBY, KCC), weather, or mandi prices.',
+    'te-IN': 'నమస్కారం! ప్రభుత్వ వ్యవసాయ పథకాలు, వాతావరణం లేదా మండి ధరల గురించి తెలుగులో అడగండి.',
+    'mr-IN': 'नमस्कार! सरकारी कृषी योजना, हवामान किंवा मंडी भावाबद्दल मराठीत विचारा.'
+  };
+
   const [messages, setMessages] = useState([
     {
       sender: 'bot',
-      text: 'নমস্কার! সরকারি কৃষি প্রকল্প (PM-KISAN, CM-KISAN, PMFBY, KCC), আবহাওয়া বা মান্ডির দাম সম্পর্কে বাংলায় জিজ্ঞাসা করুন।',
+      isWelcome: true,
+      text: WELCOME_MESSAGES['bn-IN'],
       source: 'https://agricoop.nic.in',
       date: '2026-12-13'
     }
   ]);
+
+  useEffect(() => {
+    setMessages((prev) =>
+      prev.map((msg) =>
+        msg.isWelcome
+          ? { ...msg, text: WELCOME_MESSAGES[language] || WELCOME_MESSAGES['en-IN'] }
+          : msg
+      )
+    );
+  }, [language]);
   const [input, setInput] = useState('');
   const [listening, setListening] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
