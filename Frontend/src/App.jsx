@@ -418,6 +418,7 @@ export default function App() {
       const formData = new FormData();
       formData.append('file', leafFile);
       formData.append('crop', leafCrop);
+      formData.append('language', language);
       const res = await fetch(`${API_BASE}/detect-disease`, {
         method: 'POST',
         body: formData
@@ -746,7 +747,16 @@ export default function App() {
                     <option value="Corn / Maize">Corn / Maize</option>
                     <option value="Apple Tree">Apple Tree</option>
                   </select>
-                  <input type="file" accept="image/*" onChange={handleLeafSelect} />
+                  <label className="file-upload-zone">
+                    <input type="file" accept="image/*" onChange={handleLeafSelect} />
+                    <span className="file-upload-icon">📷</span>
+                    <span className="file-upload-title">
+                      {leafFile ? leafFile.name : 'Choose a Leaf Photo'}
+                    </span>
+                    <span className="file-upload-sub">
+                      {leafFile ? 'Click to change photo' : 'Supports JPG, PNG, WEBP (up to 15 MB)'}
+                    </span>
+                  </label>
                   {leafPreview && (
                     <img src={leafPreview} alt="Uploaded leaf preview" className="leaf-preview" />
                   )}
