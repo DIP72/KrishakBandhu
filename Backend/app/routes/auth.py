@@ -6,7 +6,7 @@ import os
 import secrets
 import time
 from pathlib import Path
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 
 try:
@@ -19,17 +19,21 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 USERS_FILE = Path(__file__).resolve().parent.parent.parent / "data" / "users.json"
 
 
-def _get_users_collection():
+def get_mongo_db():
     if MongoClient is None:
         return None
     mongo_uri = os.getenv("MONGO_URI", "mongodb://localhost:27017/kisanai")
     try:
         client = MongoClient(mongo_uri, serverSelectionTimeoutMS=2000)
         client.admin.command("ping")
-        db = client.get_default_database(default="kisanai")
-        return db["users"]
+        return client.get_default_database(default="kisanai")
     except Exception:
         return None
+
+
+def _get_users_collection():
+    db = get_mongo_db()
+    return db["users"] if db is not None else None
 
 
 def _get_secret() -> bytes:
@@ -65,6 +69,27 @@ def _create_token(payload: dict) -> str:
     return f"{header}.{body}.{sig_b64}"
 
 
+def _decode_and_verify_token(token: str) -> dict | None:
+    try:
+        parts = token.split(".")
+        if len(parts) != 3:
+            return None
+        header_b64, body_b64, sig_b64 = parts
+        expected_sig = hmac.new(
+            _get_secret(), f"{header_b64}.{body_b64}".encode("utf-8"), hashlib.sha256
+        ).digest()
+        expected_b64 = base64.urlsafe_b64encode(expected_sig).rstrip(b"=").decode()
+        if not hmac.compare_digest(sig_b64, expected_b64):
+            return None
+        padded = body_b64 + "=" * (-len(body_b64) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode("utf-8")).decode("utf-8"))
+        if int(payload.get("exp", 0)) < int(time.time()):
+            return None
+        return payload
+    except Exception:
+        return None
+
+
 def _load_users() -> list[dict]:
     if not USERS_FILE.exists():
         return []
@@ -76,20 +101,63 @@ def _save_users(users: list[dict]) -> None:
     USERS_FILE.write_text(json.dumps(users, indent=2), encoding="utf-8")
 
 
+def _find_user_by_id(user_id: str) -> dict | None:
+    col = _get_users_collection()
+    if col is not None:
+        return col.find_one({"id": user_id})
+    return next((u for u in _load_users() if u.get("id") == user_id), None)
+
+
+def _public_user(user: dict) -> dict:
+    return {
+        "id": user["id"],
+        "name": user["name"],
+        "phone": user["phone"],
+        "district": user.get("district", ""),
+        "preferred_crop": user.get("preferred_crop", ""),
+        "data_consent": bool(user.get("data_consent", False)),
+    }
+
+
+def get_current_user(authorization: str | None = Header(default=None)) -> dict:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    token = authorization.split(" ", 1)[1].strip()
+    payload = _decode_and_verify_token(token)
+    if not payload or not payload.get("sub"):
+        raise HTTPException(status_code=401, detail="Invalid or expired session token.")
+    user = _find_user_by_id(payload["sub"])
+    if not user:
+        raise HTTPException(status_code=401, detail="User not found.")
+    return _public_user(user)
+
+
+def get_optional_user(authorization: str | None = Header(default=None)) -> dict | None:
+    if not authorization or not authorization.startswith("Bearer "):
+        return None
+    token = authorization.split(" ", 1)[1].strip()
+    payload = _decode_and_verify_token(token)
+    if not payload or not payload.get("sub"):
+        return None
+    user = _find_user_by_id(payload["sub"])
+    return _public_user(user) if user else None
+
+
 class SignupRequest(BaseModel):
     name: str
     phone: str
     password: str
-    state: str = "Odisha"
     district: str = ""
-    village: str = ""
     preferred_crop: str = ""
-    land_size: str = ""
 
 
 class LoginRequest(BaseModel):
     phone: str
     password: str
+
+
+class ConsentRequest(BaseModel):
+    consent: bool
 
 
 @router.post("/signup")
@@ -100,11 +168,9 @@ def signup(req: SignupRequest):
         "id": secrets.token_hex(8),
         "name": req.name.strip(),
         "phone": phone,
-        "state": req.state.strip(),
         "district": req.district.strip(),
-        "village": req.village.strip(),
         "preferred_crop": req.preferred_crop.strip(),
-        "land_size": req.land_size.strip(),
+        "data_consent": False,
         "password_hash": _hash_password(req.password),
     }
 
@@ -120,19 +186,7 @@ def signup(req: SignupRequest):
         _save_users(users)
 
     token = _create_token({"sub": user["id"], "phone": user["phone"], "name": user["name"]})
-    return {
-        "token": token,
-        "user": {
-            "id": user["id"],
-            "name": user["name"],
-            "phone": user["phone"],
-            "state": user.get("state", "Odisha"),
-            "district": user.get("district", ""),
-            "village": user.get("village", ""),
-            "preferred_crop": user.get("preferred_crop", ""),
-            "land_size": user.get("land_size", ""),
-        },
-    }
+    return {"token": token, "user": _public_user(user)}
 
 
 @router.post("/login")
@@ -149,16 +203,23 @@ def login(req: LoginRequest):
         raise HTTPException(status_code=401, detail="Invalid phone number or password.")
 
     token = _create_token({"sub": user["id"], "phone": user["phone"], "name": user["name"]})
-    return {
-        "token": token,
-        "user": {
-            "id": user["id"],
-            "name": user["name"],
-            "phone": user["phone"],
-            "state": user.get("state", "Odisha"),
-            "district": user.get("district", ""),
-            "village": user.get("village", ""),
-            "preferred_crop": user.get("preferred_crop", ""),
-            "land_size": user.get("land_size", ""),
-        },
-    }
+    return {"token": token, "user": _public_user(user)}
+
+
+@router.get("/me")
+def get_me(current_user: dict = Depends(get_current_user)):
+    return current_user
+
+
+@router.post("/consent")
+def set_data_consent(req: ConsentRequest, current_user: dict = Depends(get_current_user)):
+    col = _get_users_collection()
+    if col is not None:
+        col.update_one({"id": current_user["id"]}, {"$set": {"data_consent": bool(req.consent)}})
+    else:
+        users = _load_users()
+        for u in users:
+            if u.get("id") == current_user["id"]:
+                u["data_consent"] = bool(req.consent)
+        _save_users(users)
+    return {"data_consent": bool(req.consent)}
