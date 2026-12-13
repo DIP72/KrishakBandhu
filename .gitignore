@@ -3,23 +3,23 @@ node_modules/
 venv/
 .venv/
 
-# Environment variables & secrets
+# Environment variables
 .env
-**/.env
-*.env
-.env.*
-!.env.example
-Backend/.env
-Frontend/.env
-Backend/data/users.json
+backend/.env
 
 # Python cache
 __pycache__/
 *.py[cod]
 
-# Local vector database (ChromaDB)
+# Local vector database & runtime data
 chroma_db/
 data/chroma/
+backend/data/users.json
+
+# Generated/test audio
+backend/scripts/out/*.wav
+backend/scripts/samples/*.mp3
+backend/scripts/samples/*.wav
 
 # Build outputs
 dist/
