@@ -16,7 +16,11 @@ except ImportError:
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
-USERS_FILE = Path(__file__).resolve().parent.parent.parent / "data" / "users.json"
+USERS_FILE = (
+    Path("/tmp/users.json")
+    if os.getenv("VERCEL")
+    else Path(__file__).resolve().parent.parent.parent / "data" / "users.json"
+)
 
 
 def get_mongo_db():

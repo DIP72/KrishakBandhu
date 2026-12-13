@@ -1,0 +1,9 @@
+backend/venv/
+backend/chroma_db/
+backend/scripts/
+backend/.env
+frontend/node_modules/
+scripts/legacy/
+.env
+__pycache__/
+*.pyc
