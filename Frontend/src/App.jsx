@@ -815,6 +815,89 @@ export default function App() {
         </div>
       </section>
 
+      <footer className="site-footer">
+        <div className="footer-container">
+          <div className="footer-grid">
+            <div className="footer-brand">
+              <h3>🌾 KrishakBandhu</h3>
+              <p>
+                Odia-first voice and AI advisory assistant helping farmers in Odisha
+                understand government agricultural schemes, crop health, local weather,
+                and mandi prices.
+              </p>
+              <div className="footer-badges">
+                <span className="footer-badge">ଓଡ଼ିଆ • Odia</span>
+                <span className="footer-badge">हिंदी • Hindi</span>
+                <span className="footer-badge">English</span>
+              </div>
+            </div>
+
+            <div className="footer-col">
+              <h4>Services</h4>
+              <ul>
+                {SOLUTIONS.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className="footer-link-btn"
+                      onClick={() => {
+                        setActiveTab(item.id);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                    >
+                      {item.icon} {item.title}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="footer-col">
+              <h4>Official Portals</h4>
+              <ul>
+                <li><a href="https://pmkisan.gov.in" target="_blank" rel="noreferrer">PM-KISAN Portal</a></li>
+                <li><a href="https://cmkisan.odisha.gov.in" target="_blank" rel="noreferrer">CM-KISAN Odisha</a></li>
+                <li><a href="https://pmfby.gov.in" target="_blank" rel="noreferrer">PMFBY Crop Insurance</a></li>
+                <li><a href="https://fup.odisha.gov.in" target="_blank" rel="noreferrer">Krushak Odisha</a></li>
+                <li><a href="https://agri.odisha.gov.in" target="_blank" rel="noreferrer">Odisha Agriculture Dept</a></li>
+                <li><a href="https://soilhealth.dac.gov.in" target="_blank" rel="noreferrer">Soil Health Card</a></li>
+              </ul>
+            </div>
+
+            <div className="footer-col">
+              <h4>24×7 Farmer Helplines</h4>
+              <ul className="footer-helplines">
+                <li>
+                  <span>Kisan Call Centre</span>
+                  <a href="tel:18001801551">1800-180-1551</a>
+                </li>
+                <li>
+                  <span>Odisha Krushi Samrudhi</span>
+                  <a href="tel:155333">155333</a>
+                </li>
+                <li>
+                  <span>PMFBY Crop Insurance</span>
+                  <a href="tel:14447">14447</a>
+                </li>
+                <li>
+                  <span>Disaster Emergency</span>
+                  <a href="tel:1070">1070</a>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div className="footer-bottom">
+            <p className="footer-disclaimer">
+              Disclaimer: Information shown is sourced from public government portals for farmer awareness. Always verify final eligibility, amounts, and deadlines on official portals.
+            </p>
+            <p className="footer-copy">
+              © 2026 KrishakBandhu • Built for Farmers of Odisha (HackOdisha 6.0)
+            </p>
+          </div>
+        </div>
+      </footer>
+
       {showAuthModal && (
         <div className="modal-backdrop" onClick={() => setShowAuthModal(false)}>
           <div className="auth-modal" onClick={(e) => e.stopPropagation()}>
