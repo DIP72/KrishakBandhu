@@ -1,38 +1,22 @@
 import { useState, useEffect, useRef } from 'react';
 import './index.css';
+import { LANGUAGES, TRANSLATIONS } from './translations';
 
 const API_BASE = 'http://localhost:8000/api';
-
-const LANGUAGES = [
-  { code: 'or-IN', label: 'ଓଡ଼ିଆ (Odia)' },
-  { code: 'hi-IN', label: 'हिन्दी (Hindi)' },
-  { code: 'en-IN', label: 'English' }
-];
-
-const SOLUTIONS = [
-  {
-    id: 'assistant',
-    icon: '🎙️',
-    title: 'Odia-First Voice Assistant',
-    summary: 'Ask farming scheme questions by voice or text in Odia, Hindi, or English. Answers come only from verified scheme documents.'
-  },
-  {
-    id: 'schemes',
-    icon: '🏛️',
-    title: 'Verified Government Schemes',
-    summary: 'Browse PM-KISAN, CM-KISAN Odisha, PMFBY, Kisan Credit Card, Soil Health Card, and PMKSY with official source links.'
-  },
-  {
-    id: 'disease',
-    icon: '🌿',
-    title: 'Leaf Disease Detection (ML)',
-    summary: 'Upload a photo of a crop leaf or stem to screen for common diseases and get preliminary treatment & prevention guidance.'
-  }
-];
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('assistant');
   const [language, setLanguage] = useState('or-IN');
+  const t = TRANSLATIONS[language] || TRANSLATIONS['en-IN'];
+
+  const SOLUTIONS = [
+    { id: 'assistant', icon: '🎙️', title: t.solAssistant, summary: t.solAssistantDesc },
+    { id: 'schemes', icon: '🏛️', title: t.solSchemes, summary: t.solSchemesDesc },
+    { id: 'disease', icon: '🌿', title: t.solDisease, summary: t.solDiseaseDesc },
+    { id: 'weather', icon: '🌦️', title: t.solWeather, summary: t.solWeatherDesc },
+    { id: 'mandi', icon: '🛒', title: t.solMandi || 'Vegetable & Mandi Prices (OGD)', summary: t.solMandiDesc || 'Check real Agmarknet / data.gov.in wholesale prices for vegetables and crops.' },
+    { id: 'helpline', icon: '📞', title: t.solHelpline, summary: t.solHelplineDesc }
+  ];
   const [consentGiven, setConsentGiven] = useState(false);
 
   // Voice Assistant
@@ -47,10 +31,13 @@ export default function App() {
   const [input, setInput] = useState('');
   const [listening, setListening] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [speakingIdx, setSpeakingIdx] = useState(null);
   const recognitionRef = useRef(null);
+  const currentAudioRef = useRef(null);
 
-  // Schemes
+  // Schemes & News
   const [schemes, setSchemes] = useState([]);
+  const [news, setNews] = useState([]);
 
   // Auth (Login / Signup)
   const [user, setUser] = useState(() => {
@@ -63,7 +50,16 @@ export default function App() {
   });
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authMode, setAuthMode] = useState('login');
-  const [authForm, setAuthForm] = useState({ name: '', phone: '', password: '', state: 'Odisha' });
+  const [authForm, setAuthForm] = useState({
+    name: '',
+    phone: '',
+    password: '',
+    state: 'Odisha',
+    district: '',
+    village: '',
+    preferred_crop: '',
+    land_size: ''
+  });
   const [authError, setAuthError] = useState('');
 
   // Leaf Disease Detection
@@ -72,6 +68,24 @@ export default function App() {
   const [diseaseResult, setDiseaseResult] = useState(null);
   const [analyzingLeaf, setAnalyzingLeaf] = useState(false);
 
+  // Weather
+  const [weatherArea, setWeatherArea] = useState('odisha');
+  const [weatherSearch, setWeatherSearch] = useState('');
+  const [showCitySuggestions, setShowCitySuggestions] = useState(false);
+  const [weather, setWeather] = useState(null);
+
+  // OGD Mandi / Vegetable Prices
+  const [mandiQuery, setMandiQuery] = useState('');
+  const [mandiData, setMandiData] = useState({ source: '', records: [] });
+
+  const INDIA_CITIES = [
+    'Bhubaneswar', 'Cuttack', 'Puri', 'Sambalpur', 'Rourkela',
+    'Berhampur', 'Balasore', 'Baripada', 'Bhadrak', 'Jharsuguda',
+    'Koraput', 'Angul', 'Kendrapara', 'Jajpur', 'Nayagarh',
+    'Bargarh', 'Kalahandi', 'Bolangir', 'Delhi', 'Mumbai', 'Kolkata'
+  ];
+
+  const heroRef = useRef(null);
   const workspaceRef = useRef(null);
 
   const scrollToWorkspace = (tabId) => {
@@ -79,13 +93,79 @@ export default function App() {
     workspaceRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
-  const speakText = (text, langCode) => {
-    if (!voiceEnabled || !('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = langCode;
-    utterance.rate = 0.95;
-    window.speechSynthesis.speak(utterance);
+  const stopSpeaking = () => {
+    if (currentAudioRef.current) {
+      currentAudioRef.current.pause();
+      currentAudioRef.current.currentTime = 0;
+      currentAudioRef.current = null;
+    }
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeakingIdx(null);
+  };
+
+  const speakText = async (text, langCode, idx = null, force = false) => {
+    if (!text) return;
+    if (!force && !voiceEnabled) return;
+
+    // Toggle off if clicking the currently playing message button
+    if (force && idx !== null && speakingIdx === idx) {
+      stopSpeaking();
+      return;
+    }
+
+    stopSpeaking();
+    setSpeakingIdx(idx);
+
+    // Try Gnani Timbre TTS first for supported Indian languages
+    if (langCode !== 'or-IN') {
+      try {
+        const res = await fetch(`${API_BASE}/voice/tts`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, language: langCode })
+        });
+        if (res.ok) {
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const audio = new Audio(url);
+          currentAudioRef.current = audio;
+          audio.onended = () => {
+            URL.revokeObjectURL(url);
+            if (currentAudioRef.current === audio) currentAudioRef.current = null;
+            setSpeakingIdx(null);
+          };
+          audio.onerror = () => {
+            URL.revokeObjectURL(url);
+            setSpeakingIdx(null);
+          };
+          await audio.play();
+          return;
+        }
+      } catch {
+        // Fallback to browser speechSynthesis below
+      }
+    }
+
+    if ('speechSynthesis' in window) {
+      const voices = window.speechSynthesis.getVoices();
+      const matchedVoice =
+        voices.find((v) => v.lang.toLowerCase() === langCode.toLowerCase()) ||
+        voices.find((v) => v.lang.toLowerCase().startsWith(langCode.split('-')[0])) ||
+        voices.find((v) => v.lang.toLowerCase().includes('in')) ||
+        voices[0];
+
+      const utterance = new SpeechSynthesisUtterance(text);
+      if (matchedVoice) utterance.voice = matchedVoice;
+      utterance.lang = matchedVoice ? matchedVoice.lang : langCode;
+      utterance.rate = 0.95;
+      utterance.onend = () => setSpeakingIdx(null);
+      utterance.onerror = () => setSpeakingIdx(null);
+      window.speechSynthesis.speak(utterance);
+    } else {
+      setSpeakingIdx(null);
+    }
   };
 
   const sendMessage = async (textToSend) => {
@@ -102,17 +182,18 @@ export default function App() {
         body: JSON.stringify({ question: query, language })
       });
       const data = await res.json();
-      setMessages((prev) => [
-        ...prev,
-        {
-          sender: 'bot',
-          text: data.answer,
-          source: data.source_url,
-          date: data.last_verified,
-          unsure: data.unsure
-        }
-      ]);
-      speakText(data.answer, language);
+      const botMsg = {
+        sender: 'bot',
+        text: data.answer,
+        source: data.source_url,
+        date: data.last_verified,
+        unsure: data.unsure
+      };
+      setMessages((prev) => {
+        const next = [...prev, botMsg];
+        speakText(data.answer, language, next.length - 1, false);
+        return next;
+      });
     } catch {
       setMessages((prev) => [
         ...prev,
@@ -173,7 +254,16 @@ export default function App() {
       localStorage.setItem('kb_user', JSON.stringify(data.user));
       setUser(data.user);
       setShowAuthModal(false);
-      setAuthForm({ name: '', phone: '', password: '', state: 'Odisha' });
+      setAuthForm({
+        name: '',
+        phone: '',
+        password: '',
+        state: 'Odisha',
+        district: '',
+        village: '',
+        preferred_crop: '',
+        land_size: ''
+      });
     } catch {
       setAuthError('Cannot reach backend server.');
     }
@@ -205,6 +295,10 @@ export default function App() {
       });
       const data = await res.json();
       setDiseaseResult(data);
+      if (voiceEnabled && data?.disease) {
+        const msg = `Detected plant: ${data.plant_or_tree || data.crop}. Condition: ${data.disease} with ${Math.round((data.confidence || 0) * 100)} percent confidence. ${data.treatment}`;
+        speakText(msg, language, 'disease', false);
+      }
     } catch {
       alert('Could not reach backend server. Make sure FastAPI is running on port 8000.');
     } finally {
@@ -213,21 +307,79 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (activeTab === 'schemes' && schemes.length === 0) {
-      fetch(`${API_BASE}/schemes`)
+    if (activeTab === 'mandi') {
+      fetch(`${API_BASE}/mandi-prices?commodity=${encodeURIComponent(mandiQuery)}&state=Odisha`)
         .then((r) => r.json())
-        .then(setSchemes)
+        .then(setMandiData)
         .catch(() => {});
     }
-  }, [activeTab, schemes.length]);
+  }, [activeTab, mandiQuery]);
+
+  useEffect(() => {
+    if (activeTab === 'schemes') {
+      if (schemes.length === 0) {
+        fetch(`${API_BASE}/schemes`)
+          .then((r) => r.json())
+          .then(setSchemes)
+          .catch(() => {});
+      }
+      if (news.length === 0) {
+        fetch(`${API_BASE}/news`)
+          .then((r) => r.json())
+          .then(setNews)
+          .catch(() => {});
+      }
+    }
+  }, [activeTab, schemes.length, news.length]);
+
+  useEffect(() => {
+    if (activeTab === 'mandi') {
+      fetch(`${API_BASE}/mandi-prices?commodity=${encodeURIComponent(mandiQuery)}&state=Odisha`)
+        .then((r) => r.json())
+        .then(setMandiData)
+        .catch(() => {});
+    }
+  }, [activeTab, mandiQuery]);
+
+  useEffect(() => {
+    if (activeTab === 'weather') {
+      fetch(`${API_BASE}/weather?area=${encodeURIComponent(weatherArea)}`)
+        .then((r) => r.json())
+        .then((data) => {
+          setWeather(data);
+          if (voiceEnabled && data?.area) {
+            const summary = `Weather in ${data.area}: ${data.temp}, ${data.condition}. Humidity ${data.humidity}, wind ${data.wind}. ${data.advisory}`;
+            speakText(summary, language, 'weather', false);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [activeTab, weatherArea]);
 
   return (
     <div className="page-wrapper">
       {/* HERO SECTION */}
-      <section className="hero-section">
+      <section className="hero-section" ref={heroRef}>
         <div className="hero-overlay" />
         <nav className="top-nav">
           <div className="brand">🌾 KrishakBandhu</div>
+          <div className="nav-links">
+            <button className="nav-link-btn" onClick={() => heroRef.current?.scrollIntoView({ behavior: 'smooth' })}>
+              {t.navHome}
+            </button>
+            <button className={`nav-link-btn ${activeTab === 'assistant' ? 'active' : ''}`} onClick={() => scrollToWorkspace('assistant')}>
+              {t.navAI}
+            </button>
+            <button className={`nav-link-btn ${activeTab === 'schemes' ? 'active' : ''}`} onClick={() => scrollToWorkspace('schemes')}>
+              {t.navSchemes}
+            </button>
+            <button className={`nav-link-btn ${activeTab === 'weather' ? 'active' : ''}`} onClick={() => scrollToWorkspace('weather')}>
+              {t.navWeather}
+            </button>
+            <button className={`nav-link-btn ${activeTab === 'helpline' ? 'active' : ''}`} onClick={() => scrollToWorkspace('helpline')}>
+              {t.navHelpline}
+            </button>
+          </div>
           <div className="nav-actions">
             <select
               className="lang-pill"
@@ -239,6 +391,15 @@ export default function App() {
                 <option key={l.code} value={l.code}>{l.label}</option>
               ))}
             </select>
+            {language !== 'en-IN' && (
+              <button
+                className="nav-call-btn"
+                onClick={() => setLanguage('en-IN')}
+                title="Switch back to English"
+              >
+                EN
+              </button>
+            )}
             <a href="tel:18001801551" className="nav-call-btn">📞 1800-180-1551</a>
             {user ? (
               <button className="nav-call-btn" onClick={handleLogout} title="Click to logout">
@@ -246,7 +407,7 @@ export default function App() {
               </button>
             ) : (
               <button className="nav-call-btn" onClick={() => setShowAuthModal(true)}>
-                👤 Login / Sign Up
+                👤 {t.loginSignup}
               </button>
             )}
           </div>
@@ -254,19 +415,16 @@ export default function App() {
 
         <div className="hero-content">
           <h1>
-            Smart Farming for <br />
-            <span className="serif-italic">Future Generations</span>
+            {t.heroTitle1} <br />
+            <span className="serif-italic">{t.heroTitle2}</span>
           </h1>
-          <p className="hero-sub">
-            Odia-first voice assistant helping farmers in Odisha understand verified
-            government agricultural schemes with official sources.
-          </p>
+          <p className="hero-sub">{t.heroSub}</p>
           <div className="hero-ctas">
             <button className="cta-lime" onClick={() => scrollToWorkspace('assistant')}>
-              Start Voice Assistant <span className="arrow-circle">↗</span>
+              {t.startVoice} <span className="arrow-circle">↗</span>
             </button>
             <a href="tel:18001801551" className="cta-glass">
-              Call Kisan Call Centre
+              {t.callKCC}
             </a>
           </div>
         </div>
@@ -278,31 +436,29 @@ export default function App() {
           <div className="trust-rating">
             <span className="star">★</span> <strong>4.9</strong>
             <span className="divider">•</span>
-            <span>Odisha Farmers</span>
+            <span>{t.farmersLabel}</span>
           </div>
         </div>
       </section>
 
       {/* TRUSTED SOURCES STRIP */}
       <section className="trusted-strip">
-        <span className="trusted-label">Verified data from<br />official portals</span>
+        <span className="trusted-label">{t.trustedLabel}</span>
         <div className="trusted-logos">
-          <span>📜 PM-KISAN</span>
-          <span>🌾 CM-KISAN Odisha</span>
-          <span>🛡️ PMFBY</span>
-          <span>💳 Kisan Credit Card</span>
-          <span>🧪 Soil Health Card</span>
-          <span>💧 PMKSY</span>
+          <a href="https://pmkisan.gov.in/" target="_blank" rel="noreferrer" className="portal-box">📜 PM-KISAN ↗</a>
+          <a href="https://cmkisan.odisha.gov.in/" target="_blank" rel="noreferrer" className="portal-box">🌾 CM-KISAN Odisha ↗</a>
+          <a href="https://pmfby.gov.in/" target="_blank" rel="noreferrer" className="portal-box">🛡️ PMFBY ↗</a>
+          <a href="https://www.myscheme.gov.in/schemes/kcc" target="_blank" rel="noreferrer" className="portal-box">💳 Kisan Credit Card ↗</a>
+          <a href="https://soilhealth.dac.gov.in/" target="_blank" rel="noreferrer" className="portal-box">🧪 Soil Health Card ↗</a>
+          <a href="https://pmksy.gov.in/" target="_blank" rel="noreferrer" className="portal-box">💧 PMKSY ↗</a>
         </div>
       </section>
 
       {/* PRIVACY CONSENT BANNER */}
       {!consentGiven && (
         <div className="consent-bar">
-          <p>
-            <strong>Privacy &amp; Consent:</strong> We only use your microphone for voice questions. No personal data is stored.
-          </p>
-          <button className="cta-lime small" onClick={() => setConsentGiven(true)}>I Agree</button>
+          <p>{t.consentText}</p>
+          <button className="cta-lime small" onClick={() => setConsentGiven(true)}>{t.agreeBtn}</button>
         </div>
       )}
 
@@ -310,15 +466,13 @@ export default function App() {
       <section className="solutions-section" ref={workspaceRef}>
         <div className="section-header">
           <div>
-            <span className="eyebrow">• About KrishakBandhu</span>
+            <span className="eyebrow">• {t.eyebrow}</span>
             <h2>
-              Verified Scheme Answers <br />
-              <span className="serif-italic">In Your Language</span>
+              {t.sectionTitle1} <br />
+              <span className="serif-italic">{t.sectionTitle2}</span>
             </h2>
           </div>
-          <p className="section-desc">
-            Every answer is grounded in verified government scheme documents and shows its official source link and last-verified date.
-          </p>
+          <p className="section-desc">{t.sectionDesc}</p>
         </div>
 
         <div className="solutions-grid">
@@ -350,8 +504,15 @@ export default function App() {
                 <div className="panel-top">
                   <h3>🎙️ Voice Q&amp;A ({LANGUAGES.find((l) => l.code === language)?.label})</h3>
                   <label className="voice-toggle">
-                    <input type="checkbox" checked={voiceEnabled} onChange={(e) => setVoiceEnabled(e.target.checked)} />
-                    Voice Reply
+                    <input
+                      type="checkbox"
+                      checked={voiceEnabled}
+                      onChange={(e) => {
+                        setVoiceEnabled(e.target.checked);
+                        if (!e.target.checked) stopSpeaking();
+                      }}
+                    />
+                    {t.voiceReply}
                   </label>
                 </div>
 
@@ -372,7 +533,13 @@ export default function App() {
                         )}
                       </div>
                       {m.sender === 'bot' && (
-                        <button className="speak-btn" onClick={() => speakText(m.text, language)} title="Listen">🔊</button>
+                        <button
+                          className="speak-btn"
+                          onClick={() => speakText(m.text, language, idx, true)}
+                          title={speakingIdx === idx ? 'Stop' : 'Listen'}
+                        >
+                          {speakingIdx === idx ? '⏹️' : '🔊'}
+                        </button>
                       )}
                     </div>
                   ))}
@@ -396,7 +563,21 @@ export default function App() {
 
             {activeTab === 'schemes' && (
               <div className="panel-inner">
-                <h3>🏛️ Verified Government Schemes</h3>
+                <h3>📰 Latest Crop &amp; Agriculture News</h3>
+                <div className="mini-grid">
+                  {news.map((n, idx) => (
+                    <div key={idx} className="mini-card">
+                      <span className="badge info">{n.source}</span>
+                      <h4>{n.title}</h4>
+                      {n.description && <p>{n.description}...</p>}
+                      <small className="source-tag">
+                        <a href={n.link} target="_blank" rel="noreferrer">Read full article ↗</a> • {n.pubDate}
+                      </small>
+                    </div>
+                  ))}
+                </div>
+
+                <h3 style={{ marginTop: '1rem' }}>🏛️ Verified Government Schemes</h3>
                 <div className="mini-grid">
                   {schemes.map((s, idx) => (
                     <div key={s.id || idx} className="mini-card">
@@ -416,11 +597,7 @@ export default function App() {
               <div className="panel-inner">
                 <h3>🌿 Leaf Disease Detection (ML)</h3>
                 <div className="upload-box">
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleLeafSelect}
-                  />
+                  <input type="file" accept="image/*" onChange={handleLeafSelect} />
                   {leafPreview && (
                     <img src={leafPreview} alt="Uploaded leaf preview" className="leaf-preview" />
                   )}
@@ -436,17 +613,202 @@ export default function App() {
                 {diseaseResult && (
                   <div className="mini-card">
                     <div className="panel-top">
-                      <h4>{diseaseResult.disease}</h4>
+                      <h4>🌱 {diseaseResult.plant_or_tree || diseaseResult.crop} — {diseaseResult.disease}</h4>
                       <span className="badge info">
                         {Math.round((diseaseResult.confidence || 0) * 100)}% confidence
                       </span>
                     </div>
-                    <p><strong>Crop:</strong> {diseaseResult.crop} • <strong>Severity:</strong> {diseaseResult.severity}</p>
+                    <p><strong>Plant / Tree:</strong> {diseaseResult.plant_or_tree || diseaseResult.crop} • <strong>Severity:</strong> {diseaseResult.severity}</p>
                     <p><strong>Treatment:</strong> {diseaseResult.treatment}</p>
                     <p><strong>Prevention:</strong> {diseaseResult.prevention}</p>
-                    <small className="source-tag">{diseaseResult.disclaimer}</small>
+                    {diseaseResult.top_predictions?.length > 0 && (
+                      <p>
+                        <strong>Top Matches:</strong>{' '}
+                        {diseaseResult.top_predictions.map((p) => `${p.label} (${Math.round(p.confidence * 100)}%)`).join(' • ')}
+                      </p>
+                    )}
+                    <div style={{ marginTop: '0.4rem' }}>
+                      <button
+                        type="button"
+                        className="cta-lime small"
+                        onClick={() => {
+                          const msg = `Detected plant: ${diseaseResult.plant_or_tree || diseaseResult.crop}. Condition: ${diseaseResult.disease}. ${diseaseResult.treatment}`;
+                          speakText(msg, language, 'disease', true);
+                        }}
+                      >
+                        {speakingIdx === 'disease' ? '⏹️ Stop Voice' : '🔊 Speak Result'}
+                      </button>
+                    </div>
+                    <small className="source-tag">{diseaseResult.model} • {diseaseResult.disclaimer}</small>
                   </div>
                 )}
+              </div>
+            )}
+
+            {activeTab === 'weather' && (
+              <div className="panel-inner">
+                <div className="panel-top">
+                  <h3>🌦️ Area Weather (OpenWeather / IMD)</h3>
+                  <select className="lang-pill dark" value={weatherArea} onChange={(e) => setWeatherArea(e.target.value)}>
+                    <option value="odisha">Bhubaneswar / Odisha</option>
+                    <option value="puri">Puri / Coastal Odisha</option>
+                    <option value="sambalpur">Sambalpur / Western Odisha</option>
+                  </select>
+                </div>
+                <form
+                  className="chat-controls"
+                  style={{ position: 'relative' }}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (weatherSearch.trim()) {
+                      setWeatherArea(weatherSearch.trim());
+                      setShowCitySuggestions(false);
+                    }
+                  }}
+                >
+                  <input
+                    type="text"
+                    placeholder="Search any city or district (e.g. Cuttack, Balasore, Rourkela)..."
+                    value={weatherSearch}
+                    onFocus={() => setShowCitySuggestions(true)}
+                    onBlur={() => setTimeout(() => setShowCitySuggestions(false), 180)}
+                    onChange={(e) => {
+                      setWeatherSearch(e.target.value);
+                      setShowCitySuggestions(true);
+                    }}
+                  />
+                  <button type="submit" className="cta-lime small">Search</button>
+                  {showCitySuggestions && (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: '105%',
+                        left: 0,
+                        right: 90,
+                        background: '#ffffff',
+                        border: '1px solid #d1d5db',
+                        borderRadius: '12px',
+                        maxHeight: '190px',
+                        overflowY: 'auto',
+                        zIndex: 50,
+                        boxShadow: '0 8px 20px rgba(0,0,0,0.12)'
+                      }}
+                    >
+                      {INDIA_CITIES.filter((c) =>
+                        c.toLowerCase().includes(weatherSearch.toLowerCase())
+                      ).map((city) => (
+                        <div
+                          key={city}
+                          onMouseDown={() => {
+                            setWeatherSearch(city);
+                            setWeatherArea(city);
+                            setShowCitySuggestions(false);
+                          }}
+                          style={{
+                            padding: '0.55rem 0.9rem',
+                            cursor: 'pointer',
+                            borderBottom: '1px solid #f3f4f6',
+                            fontSize: '0.9rem'
+                          }}
+                        >
+                          📍 {city}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </form>
+                {weather && (
+                  <div className="mini-card">
+                    <div className="panel-top">
+                      <h4>{weather.area}</h4>
+                      <button
+                        type="button"
+                        className="cta-lime small"
+                        onClick={() => {
+                          const summary = `Weather in ${weather.area}: ${weather.temp}, ${weather.condition}. Humidity ${weather.humidity}, wind ${weather.wind}. ${weather.advisory}`;
+                          speakText(summary, language, 'weather', true);
+                        }}
+                      >
+                        {speakingIdx === 'weather' ? '⏹️ Stop Voice' : '🔊 Speak Weather'}
+                      </button>
+                    </div>
+                    <p style={{ fontSize: '1.6rem', fontWeight: 700, color: '#1b5e20' }}>{weather.temp} — {weather.condition}</p>
+                    <p>Humidity: {weather.humidity} • Wind: {weather.wind}</p>
+                    <p><strong>Advisory:</strong> {weather.advisory}</p>
+                    <small className="source-tag">Source: {weather.source} • Verified: {weather.last_verified}</small>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'mandi' && (
+              <div className="panel-inner">
+                <div className="panel-top">
+                  <h3>🛒 {t.solMandi || 'Vegetable & Mandi Prices (OGD)'}</h3>
+                  {mandiData.records?.length > 0 && (
+                    <button
+                      type="button"
+                      className="cta-lime small"
+                      onClick={() => {
+                        const top = mandiData.records[0];
+                        const perKg = top.modal_price ? Math.round(Number(top.modal_price) / 100) : '';
+                        const msg = `${top.commodity} price at ${top.market}: Modal ${top.modal_price} rupees per quintal, around ${perKg} rupees per kg.`;
+                        speakText(msg, language, 'mandi', true);
+                      }}
+                    >
+                      {speakingIdx === 'mandi' ? '⏹️ Stop Voice' : '🔊 Speak Price'}
+                    </button>
+                  )}
+                </div>
+                <div className="chat-controls">
+                  <input
+                    type="text"
+                    placeholder="Search vegetable or crop (e.g. Tomato, Onion, Potato, Brinjal, Paddy)..."
+                    value={mandiQuery}
+                    onChange={(e) => setMandiQuery(e.target.value)}
+                  />
+                </div>
+                <div className="mini-grid">
+                  {mandiData.records?.map((m, idx) => (
+                    <div key={idx} className="mini-card">
+                      <span className="badge info">{m.market}</span>
+                      <h4>{m.commodity} ({m.variety || 'Local'})</h4>
+                      <p style={{ fontSize: '1.15rem', fontWeight: 700, color: '#1b5e20' }}>
+                        ₹{m.modal_price}/qtl (~₹{Math.round(Number(m.modal_price) / 100)}/kg)
+                      </p>
+                      <p>Min: ₹{m.min_price} • Max: ₹{m.max_price}</p>
+                      <small className="source-tag">Source: {mandiData.source} • Date: {m.arrival_date}</small>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'helpline' && (
+              <div className="panel-inner">
+                <h3>📞 Farmer Helpline Numbers</h3>
+                <div className="mini-grid">
+                  <div className="mini-card">
+                    <h4>Kisan Call Centre (Toll-Free)</h4>
+                    <p>24x7 agriculture expert support in Odia, Hindi &amp; English.</p>
+                    <a href="tel:18001801551" className="cta-lime small">📞 Call 1800-180-1551</a>
+                  </div>
+                  <div className="mini-card">
+                    <h4>PM-KISAN Helpline</h4>
+                    <p>Support for PM-KISAN installment &amp; eKYC status.</p>
+                    <a href="tel:155261" className="cta-lime small">📞 Call 155261</a>
+                  </div>
+                  <div className="mini-card">
+                    <h4>Odisha Krushi Samrudhi</h4>
+                    <p>State agriculture department helpline for Odisha farmers.</p>
+                    <a href="tel:155333" className="cta-lime small">📞 Call 155333</a>
+                  </div>
+                  <div className="mini-card">
+                    <h4>Disaster / Weather Emergency</h4>
+                    <p>State emergency helpline for cyclones, floods &amp; drought.</p>
+                    <a href="tel:1070" className="cta-lime small">📞 Call 1070</a>
+                  </div>
+                </div>
               </div>
             )}
           </div>
@@ -469,6 +831,32 @@ export default function App() {
                     required
                     value={authForm.name}
                     onChange={(e) => setAuthForm({ ...authForm, name: e.target.value })}
+                  />
+                  <input
+                    type="text"
+                    placeholder="District (e.g. Cuttack)"
+                    required
+                    value={authForm.district}
+                    onChange={(e) => setAuthForm({ ...authForm, district: e.target.value })}
+                  />
+                  <input
+                    type="text"
+                    placeholder="Village / Block"
+                    value={authForm.village}
+                    onChange={(e) => setAuthForm({ ...authForm, village: e.target.value })}
+                  />
+                  <input
+                    type="text"
+                    placeholder="Crop you want to grow (e.g. Paddy, Moong)"
+                    required
+                    value={authForm.preferred_crop}
+                    onChange={(e) => setAuthForm({ ...authForm, preferred_crop: e.target.value })}
+                  />
+                  <input
+                    type="text"
+                    placeholder="Land Size (e.g. 2 Acres)"
+                    value={authForm.land_size}
+                    onChange={(e) => setAuthForm({ ...authForm, land_size: e.target.value })}
                   />
                   <input
                     type="text"

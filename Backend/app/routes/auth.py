@@ -9,9 +9,27 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+try:
+    from pymongo import MongoClient
+except ImportError:
+    MongoClient = None
+
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 USERS_FILE = Path(__file__).resolve().parent.parent.parent / "data" / "users.json"
+
+
+def _get_users_collection():
+    if MongoClient is None:
+        return None
+    mongo_uri = os.getenv("MONGO_URI", "mongodb://localhost:27017/kisanai")
+    try:
+        client = MongoClient(mongo_uri, serverSelectionTimeoutMS=2000)
+        client.admin.command("ping")
+        db = client.get_default_database(default="kisanai")
+        return db["users"]
+    except Exception:
+        return None
 
 
 def _get_secret() -> bytes:
@@ -63,6 +81,10 @@ class SignupRequest(BaseModel):
     phone: str
     password: str
     state: str = "Odisha"
+    district: str = ""
+    village: str = ""
+    preferred_crop: str = ""
+    land_size: str = ""
 
 
 class LoginRequest(BaseModel):
@@ -72,36 +94,71 @@ class LoginRequest(BaseModel):
 
 @router.post("/signup")
 def signup(req: SignupRequest):
-    users = _load_users()
-    if any(u["phone"] == req.phone.strip() for u in users):
-        raise HTTPException(status_code=400, detail="Phone number already registered.")
-
+    col = _get_users_collection()
+    phone = req.phone.strip()
     user = {
         "id": secrets.token_hex(8),
         "name": req.name.strip(),
-        "phone": req.phone.strip(),
+        "phone": phone,
         "state": req.state.strip(),
+        "district": req.district.strip(),
+        "village": req.village.strip(),
+        "preferred_crop": req.preferred_crop.strip(),
+        "land_size": req.land_size.strip(),
         "password_hash": _hash_password(req.password),
     }
-    users.append(user)
-    _save_users(users)
+
+    if col is not None:
+        if col.find_one({"phone": phone}):
+            raise HTTPException(status_code=400, detail="Phone number already registered.")
+        col.insert_one(dict(user))
+    else:
+        users = _load_users()
+        if any(u["phone"] == phone for u in users):
+            raise HTTPException(status_code=400, detail="Phone number already registered.")
+        users.append(user)
+        _save_users(users)
 
     token = _create_token({"sub": user["id"], "phone": user["phone"], "name": user["name"]})
     return {
         "token": token,
-        "user": {"id": user["id"], "name": user["name"], "phone": user["phone"], "state": user["state"]},
+        "user": {
+            "id": user["id"],
+            "name": user["name"],
+            "phone": user["phone"],
+            "state": user.get("state", "Odisha"),
+            "district": user.get("district", ""),
+            "village": user.get("village", ""),
+            "preferred_crop": user.get("preferred_crop", ""),
+            "land_size": user.get("land_size", ""),
+        },
     }
 
 
 @router.post("/login")
 def login(req: LoginRequest):
-    users = _load_users()
-    user = next((u for u in users if u["phone"] == req.phone.strip()), None)
+    col = _get_users_collection()
+    phone = req.phone.strip()
+    if col is not None:
+        user = col.find_one({"phone": phone})
+    else:
+        users = _load_users()
+        user = next((u for u in users if u["phone"] == phone), None)
+
     if not user or not _verify_password(req.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid phone number or password.")
 
     token = _create_token({"sub": user["id"], "phone": user["phone"], "name": user["name"]})
     return {
         "token": token,
-        "user": {"id": user["id"], "name": user["name"], "phone": user["phone"], "state": user["state"]},
+        "user": {
+            "id": user["id"],
+            "name": user["name"],
+            "phone": user["phone"],
+            "state": user.get("state", "Odisha"),
+            "district": user.get("district", ""),
+            "village": user.get("village", ""),
+            "preferred_crop": user.get("preferred_crop", ""),
+            "land_size": user.get("land_size", ""),
+        },
     }

@@ -1,5 +1,0 @@
-# Minimum needed to start the server; everything else is optional
-fastapi
-uvicorn
-python-multipart
-requests

@@ -3,9 +3,16 @@ node_modules/
 venv/
 .venv/
 
-# Environment variables
+# Environment variables & secrets
 .env
-backend\.env
+**/.env
+*.env
+.env.*
+!.env.example
+Backend/.env
+Frontend/.env
+Backend/data/users.json
+
 # Python cache
 __pycache__/
 *.py[cod]
