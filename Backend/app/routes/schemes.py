@@ -1,10 +1,8 @@
 from pathlib import Path
 from typing import List, Optional
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
-
-from app.routes.auth import get_optional_user
 
 from app.services.gnani import (
     detect_red_flag,
@@ -29,34 +27,6 @@ class TtsRequest(BaseModel):
     language: str = "or-IN"
 
 
-def _extract_documents_required(body: str, source_url: str) -> list[str]:
-    """Extract document checklist items strictly from the '## Documents required' section of a scheme .md file."""
-    in_docs = False
-    raw_items = []
-    for line in body.splitlines():
-        s = line.strip()
-        if s.startswith("## "):
-            in_docs = s.lower().startswith("## documents")
-            continue
-        if in_docs and s:
-            if "NOT FOUND ON SOURCE" in s.upper():
-                return [f"Confirm required documents on official portal ({source_url})"]
-            if s.startswith("- "):
-                cleaned = s[2:].replace("UNVERIFIED:", "").strip()
-                raw_items.append(cleaned)
-    if not raw_items:
-        return [f"Confirm required documents on official portal ({source_url})"]
-    docs = []
-    for item in raw_items:
-        if "," in item and len(item) > 55:
-            main_part = item.split("(from search snippet")[0].strip().rstrip(".")
-            parts = [p.strip().lstrip("or ").strip() for p in main_part.split(",") if p.strip()]
-            docs.extend(parts)
-        else:
-            docs.append(item)
-    return docs[:8]
-
-
 def _parse_scheme_file(path: Path) -> dict:
     text = path.read_text(encoding="utf-8")
     meta = {
@@ -77,8 +47,6 @@ def _parse_scheme_file(path: Path) -> dict:
                     k, v = line.split(":", 1)
                     meta[k.strip()] = v.strip()
     meta["content"] = body
-    meta["documents_required"] = _extract_documents_required(body, meta["source_url"])
-    meta["qualification_note"] = "You may qualify — confirm eligibility and documents on the official portal."
     return meta
 
 
@@ -114,15 +82,9 @@ async def speech_to_text(file: UploadFile = File(...), language: str = Form("or-
 
 
 @router.post("/ask")
-def ask_scheme_question(req: AskRequest, current_user: dict | None = Depends(get_optional_user)):
+def ask_scheme_question(req: AskRequest):
     q = req.question.lower().strip()
     schemes = load_all_schemes()
-    profile_ctx = ""
-    if current_user and (current_user.get("district") or current_user.get("preferred_crop")):
-        profile_ctx = (
-            f"\nFarmer Profile Context: District={current_user.get('district', 'Odisha')}, "
-            f"Crop={current_user.get('preferred_crop', 'General')}."
-        )
 
     # Check PS1 crop health red flags first
     red_flags = detect_red_flag(req.question)
@@ -175,8 +137,6 @@ def ask_scheme_question(req: AskRequest, current_user: dict | None = Depends(get
                 break
 
     if price_intent:
-        if not commodity and current_user and current_user.get("preferred_crop"):
-            commodity = current_user["preferred_crop"]
         category = "Fruit" if ("fruit" in q or "फल" in q or "ଫଳ" in q) and not commodity else "All"
         ogd = fetch_ogd_prices(commodity=commodity, state="Odisha", category=category)
         records = ogd.get("records", [])[:3]
@@ -208,7 +168,7 @@ def ask_scheme_question(req: AskRequest, current_user: dict | None = Depends(get
     weather_keywords = ("weather", "temperature", "rain", "forecast", "humidity", "मौसम", "बारिश", "ପାଣିପାଗ", "ବର୍ଷା", "আবহাওয়া")
     if any(kw in q for kw in weather_keywords):
         city_match = re.search(r"(?:in|at|for|of)\s+([a-zA-Z\s]{2,25})", req.question, re.I)
-        area = city_match.group(1).strip() if city_match else (current_user.get("district") if current_user and current_user.get("district") else "odisha")
+        area = city_match.group(1).strip() if city_match else "odisha"
         wx = get_weather(area=area)
         wx_context = (
             f"Live Weather Report for {wx['area']}: Temperature {wx['temp']}, "
@@ -377,7 +337,7 @@ def ask_scheme_question(req: AskRequest, current_user: dict | None = Depends(get
         source_url = "https://agricoop.nic.in"
         last_verified = "2026-12-13"
 
-    evon_reply = gnani_evon_answer(req.question, req.language, context + profile_ctx)
+    evon_reply = gnani_evon_answer(req.question, req.language, context)
     if evon_reply:
         return {
             "answer": evon_reply,
