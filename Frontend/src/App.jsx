@@ -457,13 +457,36 @@ export default function App() {
   }, [activeTab, schemes.length, news.length]);
 
   useEffect(() => {
-    if (activeTab === 'mandi') {
-      fetch(`${API_BASE}/mandi-prices?commodity=${encodeURIComponent(mandiQuery)}&category=${encodeURIComponent(mandiCategory)}&state=Odisha`)
+    if (activeTab === 'mandi' && mandiData.records.length === 0) {
+      fetch(`${API_BASE}/mandi-prices?state=Odisha`)
         .then((r) => r.json())
         .then(setMandiData)
         .catch(() => {});
     }
-  }, [activeTab, mandiQuery, mandiCategory]);
+  }, [activeTab, mandiData.records.length]);
+
+  const MANDI_LOCAL_ALIASES = {
+    bhindi: 'ladies finger', okra: 'ladies finger', rice: 'paddy', moong: 'green gram',
+    chilli: 'green chilli', potala: 'pointed gourd', parwal: 'pointed gourd', karela: 'bitter gourd',
+    lauki: 'bottle gourd', palak: 'spinach', টমেটো: 'tomato', পেঁয়াজ: 'onion', আলু: 'potato',
+    বেগুন: 'brinjal', আম: 'mango', কলা: 'banana', আপেল: 'apple', পেঁপে: 'papaya',
+    ଟମାଟୋ: 'tomato', ପିଆଜ: 'onion', ଆଳୁ: 'potato', ବାଇଗଣ: 'brinjal', ଆମ୍ବ: 'mango', କଦଳୀ: 'banana', ସେଓ: 'apple',
+    टमाटर: 'tomato', प्याज: 'onion', आलू: 'potato', आम: 'mango', केला: 'banana', सेब: 'apple'
+  };
+
+  const filteredMandiRecords = (mandiData.records || []).filter((m) => {
+    const catOk = mandiCategory === 'All' || (m.category || '').toLowerCase() === mandiCategory.toLowerCase();
+    if (!catOk) return false;
+    const rawQ = mandiQuery.trim().toLowerCase();
+    if (!rawQ) return true;
+    const q = MANDI_LOCAL_ALIASES[rawQ] || rawQ;
+    return (
+      (m.commodity || '').toLowerCase().includes(q) ||
+      (m.variety || '').toLowerCase().includes(q) ||
+      (m.market || '').toLowerCase().includes(q) ||
+      (m.district || '').toLowerCase().includes(q)
+    );
+  });
 
   useEffect(() => {
     if (activeTab !== 'weather') return;
@@ -910,12 +933,12 @@ export default function App() {
                       <option value="Vegetable">Vegetables</option>
                       <option value="Grain/Pulse">Grains &amp; Pulses</option>
                     </select>
-                    {mandiData.records?.length > 0 && (
+                    {filteredMandiRecords.length > 0 && (
                       <button
                         type="button"
                         className="cta-lime small"
                         onClick={() => {
-                          speakText(formatMandiSpeech(mandiData.records[0], language), language, 'mandi', true);
+                          speakText(formatMandiSpeech(filteredMandiRecords[0], language), language, 'mandi', true);
                         }}
                       >
                         {speakingIdx === 'mandi' ? '⏹️ Stop Voice' : '🔊 Speak Price'}
@@ -932,7 +955,7 @@ export default function App() {
                   />
                 </div>
                 <div className="mini-grid">
-                  {mandiData.records?.map((m, idx) => (
+                  {filteredMandiRecords.map((m, idx) => (
                     <div key={idx} className="mini-card">
                       <span className="badge info">{m.category || 'Mandi'} • {m.market}</span>
                       <h4>{m.commodity} ({m.variety || 'Local'})</h4>
