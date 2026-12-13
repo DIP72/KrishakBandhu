@@ -1,4 +1,5 @@
 import os
+import time
 from pathlib import Path
 from typing import Optional
 import requests
@@ -234,13 +235,17 @@ def _infer_category(commodity: str) -> str:
     return "Vegetable"
 
 
+_OGD_CACHE: dict[tuple[str, str, str], tuple[float, dict]] = {}
+_CACHE_TTL_SECONDS = 300
+
+
 def _query_ogd(api_key: str, commodity: str, state: str, limit: int) -> list[dict]:
     params = {"api-key": api_key, "format": "json", "limit": limit}
     if state:
         params["filters[state.keyword]"] = state
     if commodity:
         params["filters[commodity]"] = commodity
-    r = requests.get(OGD_MANDI_URL, params=params, timeout=6)
+    r = requests.get(OGD_MANDI_URL, params=params, timeout=2.5)
     if not r.ok:
         return []
     records = r.json().get("records") or []
@@ -262,10 +267,15 @@ def _query_ogd(api_key: str, commodity: str, state: str, limit: int) -> list[dic
 
 
 def fetch_ogd_prices(commodity: str = "", state: str = "Odisha", limit: int = 40, category: str = "All") -> dict:
-    """Fetch live wholesale prices (Rs/quintal) from data.gov.in OGD Agmarknet API, with broad vegetable/fruit fallback."""
+    """Fetch live wholesale prices (Rs/quintal) from data.gov.in OGD Agmarknet API, with 5-min cache and broad fallback."""
     api_key = _get_data_gov_key()
     normalized = _normalize_commodity(commodity)
     cat = (category or "All").strip()
+    cache_key = (normalized.lower(), (state or "").lower(), cat.lower())
+    now = time.time()
+    cached = _OGD_CACHE.get(cache_key)
+    if cached and (now - cached[0]) < _CACHE_TTL_SECONDS:
+        return cached[1]
 
     # 1. Try live OGD for Odisha, then all-India if a specific commodity wasn't in Odisha today
     for target_state in ([state, ""] if normalized and state else [state]):
@@ -275,11 +285,13 @@ def fetch_ogd_prices(commodity: str = "", state: str = "Odisha", limit: int = 40
                 cleaned = [row for row in cleaned if row["category"].lower() == cat.lower()]
             if cleaned:
                 label = "Agmarknet via data.gov.in (Live OGD)" if target_state else "Agmarknet via data.gov.in (All-India Live OGD)"
-                return {
+                res = {
                     "source": label,
                     "unit": "Rs per quintal (100 kg)",
                     "records": cleaned,
                 }
+                _OGD_CACHE[cache_key] = (now, res)
+                return res
         except Exception:
             pass
 
@@ -289,11 +301,13 @@ def fetch_ogd_prices(commodity: str = "", state: str = "Odisha", limit: int = 40
         if (not q or q in row["commodity"].lower() or q in row["market"].lower() or q in row["variety"].lower())
         and (cat == "All" or row["category"].lower() == cat.lower())
     ]
-    return {
+    res = {
         "source": "Agmarknet via data.gov.in (Odisha Reference Snapshot)",
         "unit": "Rs per quintal (100 kg)",
         "records": filtered,
     }
+    _OGD_CACHE[cache_key] = (now, res)
+    return res
 
 
 @router.get("/mandi-prices")
