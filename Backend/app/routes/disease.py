@@ -168,43 +168,107 @@ def _is_plantvillage_crop(plant_name: str) -> bool:
     return any(crop in p for crop in PLANTVILLAGE_CROPS)
 
 
-def _guidance_for_condition(disease: str, known_well: bool) -> tuple[str, str, str]:
+_DISEASE_I18N = {
+    "not_sure": {
+        "en-IN": ("Uncertain", "Do not spray based on this screen alone. Show the leaf to your local KVK or call Kisan Call Centre (1800-180-1551).", "Monitor nearby plants and take a clear daylight close-up of both leaf top and underside for an expert."),
+        "or-IN": ("ଅନିଶ୍ଚିତ", "କେବଳ ଏହି ସ୍କ୍ରିନ୍ ଦେଖି କୌଣସି ଔଷଧ ସିଞ୍ଚନ କରନ୍ତୁ ନାହିଁ। ସ୍ଥାନୀୟ KVK କିମ୍ବା କିଷାନ କଲ୍ ସେଣ୍ଟର (1800-180-1551) ସହ ଯୋଗାଯୋଗ କରନ୍ତୁ।", "ନିକଟସ୍ଥ ଗଛଗୁଡ଼ିକୁ ଯାଞ୍ଚ କରନ୍ତୁ ଏବଂ ବିଶେଷଜ୍ଞଙ୍କ ପାଇଁ ସଫା ଆଲୋକରେ ପତ୍ରର ଫଟୋ ନିଅନ୍ତୁ।"),
+        "bn-IN": ("অনিশ্চিত", "শুধুমাত্র এই স্ক্রিন দেখে কোনো ওষুধ স্প্রে করবেন না। স্থানীয় KVK বা কিষাণ কল সেন্টার (1800-180-1551)-এ যোগাযোগ করুন।", "আশেপাশের গাছ পরীক্ষা করুন এবং বিশেষজ্ঞের জন্য পরিষ্কার আলোয় পাতার ছবি তুলুন।"),
+        "hi-IN": ("अनिश्चित", "केवल इस स्क्रीन के आधार पर छिड़काव न करें। अपने स्थानीय KVK या किसान कॉल सेंटर (1800-180-1551) से संपर्क करें।", "आस-पास के पौधों की जांच करें और विशेषज्ञ के लिए दिन की रोशनी में साफ फोटो लें।"),
+        "te-IN": ("అనిశ్చితం", "ఈ స్క్రీన్ ఆధారంగా మాత్రమే పిచికారీ చేయవద్దు. స్థానిక KVK లేదా కిసాన్ కాల్ సెంటర్ (1800-180-1551) ను సంప్రదించండి.", "చుట్టుపక్కల మొక్కలను గమనించి పగటి వెలుతురులో స్పష్టమైన ఫోటో తీయండి."),
+        "mr-IN": ("अनिश्चित", "केवळ या स्क्रीनवर आधारित फवारणी करू नका. स्थानिक KVK किंवा किसान कॉल सेंटर (1800-180-1551) शी संपर्क साधा.", "जवळच्या झाडांची तपासणी करा आणि तज्ञांसाठी दिवसाच्या प्रकाशात पानाचा स्पष्ट फोटो घ्या."),
+    },
+    "healthy": {
+        "en-IN": ("Low", "No immediate treatment suggested, but confirm manually if you still see spots or curling.", "Continue regular irrigation and weekly leaf checks."),
+        "or-IN": ("କମ୍", "ତୁରନ୍ତ କୌଣସି ଚିକିତ୍ସା ଦରକାର ନାହିଁ, କିନ୍ତୁ ଦାଗ କିମ୍ବା ମୋଡ଼ି ହେବା ଦେଖିଲେ ଯାଞ୍ଚ କରନ୍ତୁ।", "ନିୟମିତ ଜଳସେଚନ ଓ ସାପ୍ତାହିକ ପତ୍ର ପରୀକ୍ଷା ଜାରି ରଖନ୍ତୁ।"),
+        "bn-IN": ("কম", "তাৎক্ষণিক কোনো চিকিৎসার প্রয়োজন নেই, তবে দাগ বা কুঁকড়ানো দেখলে যাচাই করুন।", "নিয়মিত সেচ এবং সাপ্তাহিক পাতা পরীক্ষা চালিয়ে যান।"),
+        "hi-IN": ("कम", "तुरंत किसी उपचार की आवश्यकता नहीं है, लेकिन धब्बे या मुड़ना दिखे तो जांच करें।", "नियमित सिंचाई और साप्ताहिक पत्ती जांच जारी रखें।"),
+        "te-IN": ("తక్కువ", "వెంటనే చికిత్స అవసరం లేదు, కానీ మచ్చలు కనిపిస్తే తనిఖీ చేయండి.", "క్రమం తప్పకుండా నీరు పెట్టడం మరియు వారపు ఆకు తనిఖీలు కొనసాగించండి."),
+        "mr-IN": ("कमी", "तात्काळ उपचारांची गरज नाही, परंतु ठिपके दिसल्यास तपासणी करा.", "नियमित पाणी देणे आणि साप्ताहिक पान तपासणी सुरू ठेवा."),
+    },
+    "powdery": {
+        "en-IN": ("Possible Medium", "Remove heavily coated leaves and confirm fungicide choice with your local KVK / Agriculture Officer (follow label; no guessed doses).", "Improve air circulation and avoid overhead watering."),
+        "or-IN": ("ସମ୍ଭାବ୍ୟ ମଧ୍ୟମ", "ଅଧିକ ଆକ୍ରାନ୍ତ ପତ୍ର ବାହାର କରନ୍ତୁ ଏବଂ ସ୍ଥାନୀୟ KVK / କୃଷି ଅଧିକାରୀଙ୍କ ସହ କବକନାଶକ ବିଷୟରେ ପରାମର୍ଶ କରନ୍ତୁ।", "ବାୟୁ ଚଳାଚଳ ବଢ଼ାନ୍ତୁ ଏବଂ ଉପରୁ ପାଣି ଦେବା ଏଡ଼ାନ୍ତୁ।"),
+        "bn-IN": ("সম্ভাব্য মাঝারি", "বেশি আক্রান্ত পাতা সরিয়ে ফেলুন এবং স্থানীয় KVK / কৃষি আধিকারিকের সাথে ছত্রাকনাশক নিয়ে পরামর্শ করুন।", "বাতাস চলাচল বাড়ান এবং উপর থেকে জল দেওয়া এড়িয়ে চলুন।"),
+        "hi-IN": ("संभावित मध्यम", "अधिक प्रभावित पत्तियों को हटा दें और स्थानीय KVK / कृषि अधिकारी से फफूंदनाशी की पुष्टि करें।", "हवा का प्रवाह बढ़ाएं और ऊपर से सिंचाई से बचें।"),
+        "te-IN": ("సాధ్యమైన మధ్యస్థం", "ఎక్కువగా సోకిన ఆకులను తొలగించి, స్థానిక KVK అధికారిని సంప్రదించండి.", "గాలి ప్రసరణను మెరుగుపరచండి మరియు పైనుంచి నీరు పోయడం తగ్గించండి."),
+        "mr-IN": ("संभाव्य मध्यम", "जास्त बाधित पाने काढून टाका आणि स्थानिक KVK / कृषी अधिकाऱ्यांचा सल्ला घ्या.", "हवा खेळती ठेवा आणि वरून पाणी देणे टाळा."),
+    },
+    "bacterial": {
+        "en-IN": ("Possible High", "Remove severely affected leaves/twigs and confirm bactericide/copper spray with your Agriculture Officer.", "Use disease-free planting material and sanitize pruning tools."),
+        "or-IN": ("ସମ୍ଭାବ୍ୟ ଅଧିକ", "ଅଧିକ ଆକ୍ରାନ୍ତ ପତ୍ର ଓ ଡାଳ କାଟି ଦିଅନ୍ତୁ ଏବଂ କୃଷି ଅଧିକାରୀଙ୍କ ସହ କପର୍ ସ୍ପ୍ରେ ବିଷୟରେ ପରାମର୍ଶ କରନ୍ତୁ।", "ରୋଗମୁକ୍ତ ଚାରା ବ୍ୟବହାର କରନ୍ତୁ ଏବଂ କାଟିବା ଯନ୍ତ୍ର ସଫା ରଖନ୍ତୁ।"),
+        "bn-IN": ("সম্ভাব্য বেশি", "বেশি আক্রান্ত পাতা ও ডাল কেটে ফেলুন এবং কৃষি আধিকারিকের সাথে কপার স্প্রে নিয়ে পরামর্শ করুন।", "রোগমুক্ত চারা ব্যবহার করুন এবং ছাঁটাইয়ের যন্ত্র পরিষ্কার রাখুন।"),
+        "hi-IN": ("संभावित अधिक", "गंभीर रूप से प्रभावित पत्तियां/टहनियां हटा दें और कृषि अधिकारी से कॉपर स्प्रे की पुष्टि करें।", "रोग-मुक्त पौध का उपयोग करें और छंटाई के औजार साफ रखें।"),
+        "te-IN": ("సాధ్యమైన ఎక్కువ", "బాగా సోకిన ఆకులను తొలగించి, వ్యవసాయ అధికారితో కాపర్ స్ప్రే గురించి సంప్రదించండి.", "వ్యాధి లేని విత్తనాలను వాడండి మరియు పనిముట్లను శుభ్రంగా ఉంచండి."),
+        "mr-IN": ("संभाव्य जास्त", "जास्त बाधित पाने काढून टाका आणि कृषी अधिकाऱ्यांकडून कॉपर फवारणीची खात्री करा.", "रोगमुक्त बियाणे वापरा आणि छाटणीची साधने स्वच्छ ठेवा."),
+    },
+    "curl": {
+        "en-IN": ("Possible High", "Inspect leaf undersides for whiteflies/aphids/mites and consult KVK before spraying.", "Use yellow sticky traps and clean seedlings."),
+        "or-IN": ("ସମ୍ଭାବ୍ୟ ଅଧିକ", "ପତ୍ର ତଳେ ଧଳା ମାଛି କିମ୍ବା ଜଉପୋକ ଯାଞ୍ଚ କରନ୍ତୁ ଏବଂ ସ୍ପ୍ରେ ପୂର୍ବରୁ KVK ସହ ପରାମର୍ଶ କରନ୍ତୁ।", "ହଳଦିଆ ଅଠା ଯନ୍ତା ଏବଂ ସୁସ୍ଥ ଚାରା ବ୍ୟବହାର କରନ୍ତୁ।"),
+        "bn-IN": ("সম্ভাব্য বেশি", "পাতার নিচে সাদা মাছি বা জাবপোকা পরীক্ষা করুন এবং স্প্রে করার আগে KVK-র পরামর্শ নিন।", "হলুদ আঠালো ফাঁদ এবং সুস্থ চারা ব্যবহার করুন।"),
+        "hi-IN": ("संभावित अधिक", "पत्ती के नीचे सफेद मक्खी या माहू की जांच करें और छिड़काव से पहले KVK से सलाह लें।", "पीले चिपचिपे ट्रैप और स्वस्थ पौध का उपयोग करें।"),
+        "te-IN": ("సాధ్యమైన ఎక్కువ", "ఆకుల కింద తెల్లదోమ లేదా పేనుబంక ఉందేమో చూసి KVK ని సంప్రదించండి.", "పసుపు జిగురు అట్టలు మరియు శుభ్రమైన మొక్కలను వాడండి."),
+        "mr-IN": ("संभाव्य जास्त", "पानांच्या खाली पांढरी माशी किंवा मावा तपासा आणि फवारणीपूर्वी KVK चा सल्ला घ्या.", "पिवळे चिकट सापळे आणि निरोगी रोपे वापरा."),
+    },
+    "blight": {
+        "en-IN": ("Possible High", "Prune affected leaves, avoid overhead watering, and confirm the right fungicide with your local KVK / Agriculture Officer.", "Ensure proper plant spacing, air circulation, and crop rotation."),
+        "or-IN": ("ସମ୍ଭାବ୍ୟ ଅଧିକ", "ଆକ୍ରାନ୍ତ ପତ୍ର କାଟି ଦିଅନ୍ତୁ, ଉପରୁ ପାଣି ଦେବା ବନ୍ଦ କରନ୍ତୁ ଏବଂ KVK / କୃଷି ଅଧିକାରୀଙ୍କ ସହ ପରାମର୍ଶ କରନ୍ତୁ।", "ଗଛ ମଧ୍ୟରେ ସଠିକ୍ ଦୂରତା, ବାୟୁ ଚଳାଚଳ ଓ ଫସଲ ପର୍ଯ୍ୟାୟ ବଜାୟ ରଖନ୍ତୁ।"),
+        "bn-IN": ("সম্ভাব্য বেশি", "আক্রান্ত পাতা ছেঁটে ফেলুন, উপর থেকে জল দেওয়া এড়িয়ে চলুন এবং KVK / কৃষি আধিকারিকের পরামর্শ নিন।", "গাছের সঠিক দূরত্ব, বাতাস চলাচল ও শস্য পর্যায়ক্রম বজায় রাখুন।"),
+        "hi-IN": ("संभावित अधिक", "प्रभावित पत्तियों को हटा दें, ऊपर से सिंचाई से बचें और स्थानीय KVK / कृषि अधिकारी से सलाह लें।", "पौधों के बीच उचित दूरी, हवा का प्रवाह और फसल चक्र बनाए रखें।"),
+        "te-IN": ("సాధ్యమైన ఎక్కువ", "సోకిన ఆకులను కత్తిరించి, సరైన మందు కోసం స్థానిక KVK అధికారిని సంప్రదించండి.", "మొక్కల మధ్య సరైన దూరం, గాలి ప్రసరణ మరియు పంట మార్పిడి పాటించండి."),
+        "mr-IN": ("संभाव्य जास्त", "बाधित पाने काढून टाका, वरून पाणी देणे टाळा आणि स्थानिक KVK चा सल्ला घ्या.", "झाडांमध्ये योग्य अंतर, हवा खेळती ठेवा आणि पीक फेरपालट करा."),
+    },
+}
+
+_NOTICE_I18N = {
+    "match": {
+        "en-IN": "Preliminary match only — confirm with your local KVK or Kisan Call Centre (1800-180-1551) before spraying.",
+        "or-IN": "ଏହା ପ୍ରାଥମିକ ସୂଚନା ମାତ୍ର — କୌଣସି ଔଷଧ ସିଞ୍ଚନ ପୂର୍ବରୁ ସ୍ଥାନୀୟ KVK କିମ୍ବା କିଷାନ କଲ୍ ସେଣ୍ଟର (1800-180-1551) ସହ ପରାମର୍ଶ କରନ୍ତୁ।",
+        "bn-IN": "এটি প্রাথমিক অনুমান মাত্র — স্প্রে করার আগে স্থানীয় KVK বা কিষাণ কল সেন্টার (1800-180-1551)-এ যাচাই করুন।",
+        "hi-IN": "यह प्रारंभिक मिलान है — छिड़काव से पहले अपने स्थानीय KVK या किसान कॉल सेंटर (1800-180-1551) से पुष्टि करें।",
+        "te-IN": "ఇది ప్రాథమిక అంచనా మాత్రమే — పిచికారీ చేసే ముందు స్థానిక KVK లేదా కిసాన్ కాల్ సెంటర్ (1800-180-1551) ను సంప్రదించండి.",
+        "mr-IN": "ही प्राथमिक तपासणी आहे — फवारणीपूर्वी स्थानिक KVK किंवा किसान कॉल सेंटर (1800-180-1551) कडून खात्री करा.",
+    },
+    "low": {
+        "en-IN": "Phone photos often differ from lab datasets. This match has low certainty — please call the Kisan Call Centre (1800-180-1551) or confirm with an expert.",
+        "or-IN": "ଫୋନ୍ ଫଟୋରେ ସଠିକତା କମ୍ ରହିପାରେ। ଦୟାକରି କିଷାନ କଲ୍ ସେଣ୍ଟର (1800-180-1551) କିମ୍ବା କୃଷି ବିଶେଷଜ୍ଞଙ୍କ ସହ ଯୋଗାଯୋଗ କରନ୍ତୁ।",
+        "bn-IN": "ফোনের ছবির কারণে নিশ্চিততা কম হতে পারে — অনুগ্রহ করে কিষাণ কল সেন্টার (1800-180-1551) বা কৃষি বিশেষজ্ঞের সাথে কথা বলুন।",
+        "hi-IN": "फ़ोन की तस्वीर में स्पष्टता कम हो सकती है — कृपया किसान कॉल सेंटर (1800-180-1551) पर कॉल करें या विशेषज्ञ से पुष्टि करें।",
+        "te-IN": "ఫోన్ ఫోటో వల్ల ఖచ్చితత్వం తక్కువగా ఉంది — దయచేసి కిసాన్ కాల్ సెంటర్ (1800-180-1551) కు కాల్ చేయండి.",
+        "mr-IN": "फोन फोटोमुळे अचूकता कमी आहे — कृपया किसान कॉल सेंटर (1800-180-1551) वर कॉल करा किंवा तज्ञांचा सल्ला घ्या.",
+    },
+    "unverified": {
+        "en-IN": "This tree/plant isn't one I know well — please call the Kisan Call Centre (1800-180-1551) or show the leaf to your local KVK. Do not skip treatment based on this screen.",
+        "or-IN": "ଏହି ଗଛ/ଫସଲ ବିଷୟରେ ମୋର ସଠିକ୍ ତଥ୍ୟ ନାହିଁ — ଦୟାକରି କିଷାନ କଲ୍ ସେଣ୍ଟର (1800-180-1551) କିମ୍ବା ସ୍ଥାନୀୟ KVK କୁ ଦେଖାନ୍ତୁ।",
+        "bn-IN": "এই গাছ/ফসল সম্পর্কে আমার নিশ্চিত তথ্য নেই — অনুগ্রহ করে কিষাণ কল সেন্টার (1800-180-1551) বা স্থানীয় KVK-তে পাতাটি দেখান।",
+        "hi-IN": "इस पौधे/फसल की मेरे पास पक्की जानकारी नहीं है — कृपया किसान कॉल सेंटर (1800-180-1551) या स्थानीय KVK को दिखाएं।",
+        "te-IN": "ఈ మొక్క గురించి నాకు పూర్తి సమాచారం లేదు — దయచేసి కిసాన్ కాల్ సెంటర్ (1800-180-1551) లేదా KVK ని సంప్రదించండి.",
+        "mr-IN": "या झाडाची/पिकाची माझ्याकडे अचूक माहिती नाही — कृपया किसान कॉल सेंटर (1800-180-1551) किंवा KVK ला दाखवा.",
+    },
+}
+
+_CONF_LABELS = {
+    "high": {"en-IN": "Possible Match", "or-IN": "ସମ୍ଭାବ୍ୟ ମେଳ", "bn-IN": "সম্ভাব্য মিল", "hi-IN": "संभावित मिलान", "te-IN": "సాధ్యమైన సరిపోలిక", "mr-IN": "संभाव्य जुळणी"},
+    "low": {"en-IN": "Low Certainty", "or-IN": "କମ୍ ନିଶ୍ଚିତତା", "bn-IN": "কম নিশ্চিততা", "hi-IN": "कम निश्चितता", "te-IN": "తక్కువ ఖచ్చితత్వం", "mr-IN": "कमी खात्री"},
+    "unverified": {"en-IN": "Unverified Crop", "or-IN": "ଅଯାଚିତ ଫସଲ", "bn-IN": "অযাচাইকৃত ফসল", "hi-IN": "असत्यापित फसल", "te-IN": "ధృవీకరించని పంట", "mr-IN": "असत्यापित पीक"},
+}
+
+
+def _guidance_for_condition(disease: str, known_well: bool, language: str = "en-IN") -> tuple[str, str, str]:
+    lang = language if language in _NOTICE_I18N["match"] else "en-IN"
     if not known_well:
-        return (
-            "Uncertain",
-            "Do not spray based on this screen alone. Show the leaf to your local KVK or call Kisan Call Centre (1800-180-1551).",
-            "Monitor nearby plants and take a clear daylight close-up of both leaf top and underside for an expert.",
-        )
+        return _DISEASE_I18N["not_sure"].get(lang, _DISEASE_I18N["not_sure"]["en-IN"])
     d = disease.lower()
     if "healthy" in d:
-        return (
-            "Low",
-            "No immediate treatment suggested, but confirm manually if you still see spots or curling.",
-            "Continue regular irrigation and weekly leaf checks.",
-        )
-    if "powdery" in d or "mildew" in d:
-        return (
-            "Possible Medium",
-            "Remove heavily coated leaves and confirm fungicide choice with your local KVK / Agriculture Officer (follow label; no guessed doses).",
-            "Improve air circulation and avoid overhead watering.",
-        )
-    if "bacterial" in d or "greening" in d:
-        return (
-            "Possible High",
-            "Remove severely affected leaves/twigs and confirm bactericide/copper spray with your Agriculture Officer.",
-            "Use disease-free planting material and sanitize pruning tools.",
-        )
-    if "curl" in d or "virus" in d or "mosaic" in d or "mite" in d:
-        return (
-            "Possible High",
-            "Inspect leaf undersides for whiteflies/aphids/mites and consult KVK before spraying.",
-            "Use yellow sticky traps and clean seedlings.",
-        )
-    return (
-        "Possible High",
-        "Prune affected leaves, avoid overhead watering, and confirm the right fungicide with your local KVK / Agriculture Officer.",
-        "Ensure proper plant spacing, air circulation, and crop rotation.",
-    )
+        key = "healthy"
+    elif "powdery" in d or "mildew" in d:
+        key = "powdery"
+    elif "bacterial" in d or "greening" in d:
+        key = "bacterial"
+    elif "curl" in d or "virus" in d or "mosaic" in d or "mite" in d:
+        key = "curl"
+    else:
+        key = "blight"
+    return _DISEASE_I18N[key].get(lang, _DISEASE_I18N[key]["en-IN"])
 
 
 def _classify_keras_calibrated(img: Image.Image) -> tuple[str, str, float] | None:
@@ -285,15 +349,12 @@ def predict_disease(
             {"label": f"Possible #1: {k_top1.replace('___', ' — ')}"},
             {"label": f"Possible #2: {k_top2.replace('___', ' — ')}"},
         ]
+        lang = language if language in _NOTICE_I18N["match"] else "en-IN"
         primary_condition = f"Possible: {k_cond}" if known_well else f"Possible (low certainty): {k_cond}"
-        helpline_notice = (
-            "Calibrated preliminary match — confirm with your local KVK or Kisan Call Centre (1800-180-1551) before spraying."
-            if known_well
-            else "I am not sure. Retake the photo in daylight or call the Kisan Call Centre (1800-180-1551) before treating."
-        )
-        severity, treatment, prevention = _guidance_for_condition(primary_condition, known_well)
+        helpline_notice = _NOTICE_I18N["match"][lang] if known_well else _NOTICE_I18N["low"][lang]
+        severity, treatment, prevention = _guidance_for_condition(primary_condition, known_well, lang)
         conf_pct = round(k_prob, 3)
-        conf_label = f"High ({round(k_prob * 100)}%)" if known_well else f"Low ({round(k_prob * 100)}%) — Uncertain"
+        conf_label = f"{_CONF_LABELS['high'][lang]} ({round(k_prob * 100)}%)" if known_well else f"{_CONF_LABELS['low'][lang]} ({round(k_prob * 100)}%)"
         return {
             "plant_or_tree": k_plant if user_crop.lower() == "auto" else user_crop,
             "crop": k_plant if user_crop.lower() == "auto" else user_crop,
@@ -333,36 +394,37 @@ def predict_disease(
     pv_matches_plant = any(w in pv_top1_label.lower() for w in plant.lower().split() if len(w) > 3)
     known_well = bool(in_pv_classes and pv_matches_plant and pv_top1_prob >= 0.50)
 
+    lang = language if language in _NOTICE_I18N["match"] else "en-IN"
     if known_well:
         honest_conf = round(pv_top1_prob, 3)
-        conf_label = f"Possible Match ({round(honest_conf * 100)}%)"
-        primary_condition = f"Possible: {pv_top1_label}"
+        conf_label = f"{_CONF_LABELS['high'][lang]} ({round(honest_conf * 100)}%)"
+        primary_condition = f"{_CONF_LABELS['high'][lang]}: {pv_top1_label}"
         top_two = [
-            {"label": f"Possible #1: {pv_top1_label}"},
-            {"label": f"Possible #2: {pv_top2_label}"},
+            {"label": f"#1: {pv_top1_label}"},
+            {"label": f"#2: {pv_top2_label}"},
         ]
-        helpline_notice = "Preliminary match only — confirm with your local KVK or Kisan Call Centre (1800-180-1551) before spraying."
+        helpline_notice = _NOTICE_I18N["match"][lang]
     elif in_pv_classes:
         honest_conf = round(max(pv_top1_prob, detected_plant_conf), 3)
-        conf_label = f"Low Certainty ({round(honest_conf * 100)}%)"
-        primary_condition = f"Possible (low certainty): {pv_top1_label or clip_cond}"
+        conf_label = f"{_CONF_LABELS['low'][lang]} ({round(honest_conf * 100)}%)"
+        primary_condition = f"{_CONF_LABELS['low'][lang]}: {pv_top1_label or clip_cond}"
         alt_label = pv_top2_label or (f"{second_plant} — {second_cond}" if second_plant else clip_cond)
         top_two = [
-            {"label": f"Possible #1: {pv_top1_label or clip_cond}"},
-            {"label": f"Possible #2: {alt_label}"},
+            {"label": f"#1: {pv_top1_label or clip_cond}"},
+            {"label": f"#2: {alt_label}"},
         ]
-        helpline_notice = "Phone photos often differ from lab datasets. This match has low certainty — please call the Kisan Call Centre (1800-180-1551) or confirm with an expert."
+        helpline_notice = _NOTICE_I18N["low"][lang]
     else:
         honest_conf = round(detected_plant_conf, 3)
-        conf_label = f"Low Certainty ({round(honest_conf * 100)}%) — Unverified Crop"
-        primary_condition = f"Possible visual clue: {clip_cond} (unverified crop)"
+        conf_label = f"{_CONF_LABELS['low'][lang]} ({round(honest_conf * 100)}%) — {_CONF_LABELS['unverified'][lang]}"
+        primary_condition = f"{_CONF_LABELS['low'][lang]}: {clip_cond} ({_CONF_LABELS['unverified'][lang]})"
         top_two = [
-            {"label": f"Possible #1: {plant} — {clip_cond}"},
-            {"label": f"Possible #2: {second_plant or plant} — {second_cond or clip_cond}"},
+            {"label": f"#1: {plant} — {clip_cond}"},
+            {"label": f"#2: {second_plant or plant} — {second_cond or clip_cond}"},
         ]
-        helpline_notice = "This tree/plant isn't one I know well — please call the Kisan Call Centre (1800-180-1551) or show the leaf to your local KVK. Do not skip treatment based on this screen."
+        helpline_notice = _NOTICE_I18N["unverified"][lang]
 
-    severity, treatment, prevention = _guidance_for_condition(primary_condition, known_well)
+    severity, treatment, prevention = _guidance_for_condition(pv_top1_label or clip_cond, known_well, lang)
 
     return {
         "plant_or_tree": plant,
