@@ -257,9 +257,9 @@ export default function App() {
           const res = await fetch(`${API_BASE}/voice/stt`, { method: 'POST', body: formData });
           const data = await res.json();
           if (res.ok && data.transcript) {
-            sendMessage(data.transcript);
+            setInput((prev) => (prev ? `${prev} ${data.transcript}` : data.transcript));
           } else {
-            alert(data.detail || 'Could not transcribe Odia voice. Please type your question.');
+            alert(data.detail || 'Could not transcribe voice. Please check your mic or type your question.');
           }
         } catch {
           alert('Cannot reach backend STT service. Please type your question.');
@@ -295,16 +295,42 @@ export default function App() {
 
     const recognition = new SpeechRecognition();
     recognition.lang = language;
-    recognition.interimResults = false;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+
+    let gotResult = false;
+    let latestTranscript = '';
+
     recognition.onstart = () => setListening(true);
-    recognition.onend = () => setListening(false);
+    recognition.onend = () => {
+      setListening(false);
+      if (gotResult && latestTranscript.trim()) {
+        setInput(latestTranscript.trim());
+      }
+    };
     recognition.onerror = (ev) => {
       setListening(false);
-      if (ev.error === 'language-not-supported' || ev.error === 'no-speech' || ev.error === 'service-not-allowed') {
+      if (ev.error === 'not-allowed') {
+        alert('Microphone access denied. Please allow microphone permission in your browser.');
+      } else if (ev.error === 'audio-capture') {
+        alert('No microphone detected. Please connect a microphone and try again.');
+      } else if (
+        ev.error === 'language-not-supported' ||
+        ev.error === 'service-not-allowed' ||
+        ev.error === 'network'
+      ) {
         startMicRecordingFallback();
       }
     };
-    recognition.onresult = (e) => sendMessage(e.results[0][0].transcript);
+    recognition.onresult = (e) => {
+      gotResult = true;
+      const transcript = Array.from(e.results)
+        .map((r) => r[0].transcript)
+        .join('')
+        .trim();
+      latestTranscript = transcript;
+      setInput(transcript);
+    };
 
     recognitionRef.current = recognition;
     recognition.start();
@@ -631,7 +657,7 @@ export default function App() {
                   </button>
                   <input
                     type="text"
-                    placeholder="Ask about PM-KISAN, CM-KISAN, PMFBY, KCC..."
+                    placeholder={listening ? `Listening (${language})... speak now` : 'Ask about PM-KISAN, CM-KISAN, PMFBY, KCC...'}
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && sendMessage()}
