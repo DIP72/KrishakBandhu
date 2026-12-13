@@ -16,7 +16,7 @@ from app.routes.mandi import CACHED_OGD_PRICES, COMMODITY_ALIASES, fetch_ogd_pri
 
 router = APIRouter(prefix="/api", tags=["schemes"])
 
-SCHEMES_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "schemes"
+SCHEMES_DIR = Path(__file__).resolve().parents[3] / "data" / "schemes"
 
 
 class AskRequest(BaseModel):

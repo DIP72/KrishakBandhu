@@ -9,7 +9,9 @@ import {
   formatDiseaseSpeech
 } from './translations';
 
-const API_BASE = 'http://localhost:8000/api';
+const API_BASE =
+  import.meta.env.VITE_API_BASE ||
+  (import.meta.env.DEV ? 'http://localhost:8000/api' : '/api');
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('assistant');
