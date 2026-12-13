@@ -5,7 +5,7 @@
   "functions": {
     "api/index.py": {
       "maxDuration": 60,
-      "excludeFiles": "{Backend/venv/**,Backend/chroma_db/**,Backend/scripts/**,Backend/models/clip_plant/text_model_quantized.onnx,Backend/models/clip_plant/tokenizer.json,Frontend/**,scripts/**}"
+      "excludeFiles": "{Backend/venv/**,Backend/chroma_db/**,Backend/scripts/**,Backend/models/clip_plant/**,Frontend/**,scripts/**}"
     }
   },
   "rewrites": [

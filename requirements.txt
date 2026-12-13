@@ -4,6 +4,5 @@ python-multipart
 pillow
 numpy
 onnxruntime
-gnani-vachana==0.12.0
 requests>=2.28.0
 edge-tts
