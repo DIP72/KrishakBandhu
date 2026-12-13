@@ -1,11 +1,16 @@
 from pathlib import Path
 from typing import List, Optional
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from app.services.gnani import detect_red_flag, gnani_evon_answer, gnani_tts_wav
-from app.routes.mandi import fetch_ogd_prices
+from app.services.gnani import (
+    detect_red_flag,
+    gnani_evon_answer,
+    gnani_tts_audio,
+    transcribe_audio,
+)
+from app.routes.mandi import CACHED_OGD_PRICES, COMMODITY_ALIASES, fetch_ogd_prices
 
 router = APIRouter(prefix="/api", tags=["schemes"])
 
@@ -19,7 +24,7 @@ class AskRequest(BaseModel):
 
 class TtsRequest(BaseModel):
     text: str
-    language: str = "hi-IN"
+    language: str = "or-IN"
 
 
 def _parse_scheme_file(path: Path) -> dict:
@@ -61,11 +66,19 @@ def get_schemes():
 
 @router.post("/voice/tts")
 def text_to_speech(req: TtsRequest):
-    audio_bytes = gnani_tts_wav(req.text, req.language)
+    audio_bytes, media_type = gnani_tts_audio(req.text, req.language)
     if audio_bytes is None:
         raise HTTPException(status_code=422, detail="Server TTS unavailable; use browser speech fallback.")
-    media_type = "audio/wav" if audio_bytes[:4] == b"RIFF" else "audio/mpeg"
     return Response(content=audio_bytes, media_type=media_type)
+
+
+@router.post("/voice/stt")
+async def speech_to_text(file: UploadFile = File(...), language: str = Form("or-IN")):
+    audio_bytes = await file.read()
+    transcript = transcribe_audio(audio_bytes, file.filename or "voice.webm", language)
+    if not transcript:
+        raise HTTPException(status_code=422, detail="Speech-to-text unavailable; please type your question.")
+    return {"transcript": transcript, "language": language}
 
 
 @router.post("/ask")
@@ -76,11 +89,28 @@ def ask_scheme_question(req: AskRequest):
     # Check PS1 crop health red flags first
     red_flags = detect_red_flag(req.question)
     if red_flags:
-        return {
-            "answer": (
+        if req.language.startswith("or"):
+            ans = (
+                f"⚠️ ଫସଲରେ ଗୁରୁତର ଲକ୍ଷଣ ଦେଖାଯାଇଛି ({', '.join(red_flags)})। "
+                "ଦୟାକରି ତୁରନ୍ତ ନିକଟସ୍ଥ କୃଷି ଅଧିକାରୀ କିମ୍ବା କିଷାନ କଲ୍ ସେଣ୍ଟର (1800-180-1551) ସହ ଯୋଗାଯୋଗ କରନ୍ତୁ।"
+            )
+        elif req.language.startswith("hi"):
+            ans = (
+                f"⚠️ फसल में गंभीर लक्षण पाए गए हैं ({', '.join(red_flags)})। "
+                "कृपया तुरंत अपने नजदीकी कृषि अधिकारी या किसान कॉल सेंटर (1800-180-1551) से संपर्क करें।"
+            )
+        elif req.language.startswith("bn"):
+            ans = (
+                f"⚠️ ফসলে গুরুতর লক্ষণ দেখা গেছে ({', '.join(red_flags)})। "
+                "অনুগ্রহ করে অবিলম্বে আপনার নিকটস্থ কৃষি আধিকারিক বা কিষাণ কল সেন্টার (1800-180-1551)-এ যোগাযোগ করুন।"
+            )
+        else:
+            ans = (
                 f"⚠️ Serious crop symptom detected ({', '.join(red_flags)}). "
                 "Please contact your local Agriculture Officer / Village Agricultural Worker or Kisan Call Centre (1800-180-1551) immediately."
-            ),
+            )
+        return {
+            "answer": ans,
             "scheme": "Emergency Crop Advisory",
             "source_url": "https://agricoop.nic.in",
             "last_verified": "2026-12-13",
@@ -88,32 +118,25 @@ def ask_scheme_question(req: AskRequest):
             "red_flag": True,
         }
 
-    # Check if the farmer is explicitly asking about fruit / vegetable / crop mandi prices
+    # Check if the farmer is explicitly asking about any fruit / vegetable / crop mandi price
     import re
     price_intent = bool(
         re.search(r"\b(price|prices|mandi|cost|rate|rates|quintal|bhav|daam)\b", q)
-        or any(kw in q for kw in ("भाव", "दाम", "मंडी", "ମଣ୍ଡି", "ଦର", "ମୂଲ୍ୟ"))
+        or any(kw in q for kw in ("भाव", "दाम", "मंडी", "ମଣ୍ଡି", "ଦର", "ମୂଲ୍ୟ", "କେତେ", "মান্ডি", "দাম", "দর", "কত"))
     )
-    if price_intent:
-        veg_map = {
-            "tomato": "Tomato", "टमाटर": "Tomato", "ଟମାଟୋ": "Tomato",
-            "onion": "Onion", "प्याज": "Onion", "ପିଆଜ": "Onion",
-            "potato": "Potato", "आलू": "Potato", "ଆଳୁ": "Potato",
-            "brinjal": "Brinjal", "cabbage": "Cabbage", "cauliflower": "Cauliflower",
-            "bhindi": "Ladies Finger", "okra": "Ladies Finger", "chilli": "Green Chilli",
-            "paddy": "Paddy", "rice": "Paddy", "moong": "Green Gram",
-            "banana": "Banana", "केला": "Banana", "କଦଳୀ": "Banana",
-            "mango": "Mango", "आम": "Mango", "ଆମ୍ବ": "Mango",
-            "apple": "Apple", "सेब": "Apple", "ସେଓ": "Apple",
-            "guava": "Guava", "papaya": "Papaya", "orange": "Orange",
-            "pomegranate": "Pomegranate", "watermelon": "Watermelon",
-            "grapes": "Grapes", "lemon": "Lemon",
-        }
-        commodity = ""
-        for k, v in veg_map.items():
-            if re.search(r"\b" + re.escape(k) + r"\b", q) or (not k.isascii() and k in q):
-                commodity = v
+    commodity = ""
+    for alias, target in COMMODITY_ALIASES.items():
+        if (alias.isascii() and re.search(r"\b" + re.escape(alias) + r"\b", q)) or (not alias.isascii() and alias in req.question):
+            commodity = target
+            break
+    if not commodity:
+        for row in CACHED_OGD_PRICES:
+            base_name = row["commodity"].split("(")[0].strip().lower()
+            if re.search(r"\b" + re.escape(base_name) + r"\b", q):
+                commodity = row["commodity"].split("(")[0].strip()
                 break
+
+    if price_intent:
         category = "Fruit" if ("fruit" in q or "फल" in q or "ଫଳ" in q) and not commodity else "All"
         ogd = fetch_ogd_prices(commodity=commodity, state="Odisha", category=category)
         records = ogd.get("records", [])[:3]
@@ -168,15 +191,37 @@ def ask_scheme_question(req: AskRequest):
             "unsure": False,
         }
 
-    # Domain knowledge base for Soil, Crops, Fertilizer, Irrigation/Drought, and Disease
+    # Domain knowledge base for Greetings, Schemes Overview, Soil, Crops, Fertilizer, Irrigation/Drought, Disease, and Helplines
     AGRI_TOPICS = [
         (
-            ("soil", "clay", "loam", "loamy", "alluvial", "laterite", "sandy", "black soil", "red soil", "ph", "मिट्टी", "ମାଟି"),
+            ("hello", "hi", "namaskar", "help", "what can you do", "ନମସ୍କାର", "ଜୁହାର", "ସାହାଯ୍ୟ", "କଣ କରିପାରିବ", "নমস্কার", "হ্যালো", "সাহায্য", "কি করতে পারো", "नमस्ते", "मदद"),
+            {
+                "en-IN": "Namaskar! I am KrishakBandhu. Ask me about government schemes (PM-KISAN, CM-KISAN, PMFBY, KCC, Soil Health Card, PMKSY), live mandi prices for vegetables & fruits, weather, or crop care.",
+                "or-IN": "ନମସ୍କାର! ମୁଁ କୃଷକବନ୍ଧୁ। ଆପଣ ମୋତେ ସରକାରୀ ଯୋଜନା (PM-KISAN, CM-KISAN, PMFBY, KCC, Soil Health Card, PMKSY), ପରିବା ଓ ଫଳ ମଣ୍ଡି ଦର, ପାଣିପାଗ ଏବଂ ଫସଲ ଯତ୍ନ ବିଷୟରେ ପଚାରିପାରିବେ।",
+                "bn-IN": "নমস্কার! আমি কৃষকবন্ধু। আপনি আমাকে সরকারি প্রকল্প (PM-KISAN, CM-KISAN, PMFBY, KCC, Soil Health Card, PMKSY), সবজি ও ফলের মান্ডির দাম, আবহাওয়া এবং ফসলের যত্ন সম্পর্কে জিজ্ঞাসা করতে পারেন।",
+                "hi-IN": "नमस्ते! मैं कृषकबंधु हूँ। आप मुझसे सरकारी योजनाओं (PM-KISAN, CM-KISAN, PMFBY, KCC, Soil Health Card, PMKSY), मंडी भाव, मौसम और फसल देखभाल के बारे में पूछ सकते हैं।",
+            },
+            "KrishakBandhu Assistant",
+            "https://agricoop.nic.in",
+        ),
+        (
+            ("helpline", "call", "phone", "number", "contact", "officer", "kvk", "ହେଲ୍ପଲାଇନ", "ନମ୍ବର", "ଫୋନ", "କଲ୍ ସେଣ୍ଟର", "হেল্পলাইন", "নম্বর", "ফোন", "কল সেন্টার", "हेल्पलाइन", "नंबर"),
+            {
+                "en-IN": "Farmer Helplines: Kisan Call Centre 1800-180-1551 (toll-free), Odisha Krushi Samrudhi 155333, PMFBY Crop Insurance 14447, and Disaster Emergency 1070.",
+                "or-IN": "ଚାଷୀ ହେଲ୍ପଲାଇନ: କିଷାନ କଲ୍ ସେଣ୍ଟର 1800-180-1551 (ନିଃଶୁଳ୍କ), ଓଡ଼ିଶା କୃଷି ସମୃଦ୍ଧି 155333, PMFBY ଫସଲ ବୀମା 14447 ଏବଂ ବିପର୍ଯ୍ୟୟ ସହାୟତା 1070।",
+                "bn-IN": "কৃষক হেল্পলাইন: কিষাণ কল সেন্টার 1800-180-1551 (টোল-ফ্রি), ওড়িশা কৃষি সমৃদ্ধি 155333, PMFBY ফসল বীমা 14447 এবং দুর্যোগ জরুরি নম্বর 1070।",
+                "hi-IN": "किसान हेल्पलाइन: किसान कॉल सेंटर 1800-180-1551 (टोल-फ्री), ओडिशा कृषि समृद्धि 155333, PMFBY फसल बीमा 14447 और आपदा हेल्पलाइन 1070।",
+            },
+            "24x7 Farmer Helplines",
+            "https://agricoop.nic.in",
+        ),
+        (
+            ("soil", "clay", "loam", "loamy", "alluvial", "laterite", "sandy", "black soil", "red soil", "ph", "मिट्टी", "ମାଟି", "ଜମି", "মাটি", "জমি"),
             {
                 "en-IN": "Soil Guide (ICAR / Odisha Agri): Alluvial & clay-loam soil is best for Paddy, Sugarcane, and Vegetables; Red & Laterite soil suits Pulses (Moong/Arhar), Groundnut, Millets, and Mango; Black soil holds moisture for Cotton & Soybean. Get free NPK & pH testing via the Soil Health Card scheme.",
                 "or-IN": "ମାଟି ସୂଚନା (ICAR): ଦୋରସା ଓ ପଟୁ ମାଟି ଧାନ, ଆଖୁ ଓ ପନିପରିବା ପାଇଁ ଉତ୍ତମ। ଲାଲ୍ ଓ ମାଙ୍କଡ଼ା ପଥର ମାଟି ଡାଲି ଜାତୀୟ ଫସଲ (ମୁଗ, ହରଡ଼), ଚିନାବାଦାମ, ମାଣ୍ଡିଆ ଓ ଆମ୍ବ ପାଇଁ ଭଲ। ମାଗଣା ମାଟି ପରୀକ୍ଷା ପାଇଁ Soil Health Card ଯୋଜନା ବ୍ୟବହାର କରନ୍ତୁ।",
                 "hi-IN": "मिट्टी सलाह (ICAR): दोमट और जलोढ़ मिट्टी धान, गन्ना और सब्जियों के लिए सर्वोत्तम है; लाल व लैटेराइट मिट्टी दालों, मूंगफली और बाजरा के लिए उपयुक्त है। मुफ्त मिट्टी व pH जांच के लिए मृदा स्वास्थ्य कार्ड (Soil Health Card) का उपयोग करें।",
-                "bn-IN": "মাটির তথ্য (ICAR): পলি ও দোআঁশ মাটি ধান ও সবজির জন্য সেরা; লাল মাটি ডাল ও চিনাবাদামের জন্য উপযুক্ত। বিনামূল্যে মাটি পরীক্ষার জন্য Soil Health Card ব্যবহার করুন।",
+                "bn-IN": "মাটির তথ্য (ICAR): পলি ও দোআঁশ মাটি ধান, আখ ও সবজির জন্য সেরা; লাল মাটি ডাল (মুগ/অড়হর), চিনাবাদাম ও আমের জন্য উপযুক্ত। বিনামূল্যে মাটি পরীক্ষার জন্য Soil Health Card ব্যবহার করুন।",
                 "te-IN": "నేల సలహా (ICAR): ఒండ్రు మరియు లోమ్ నేలలు వరి, కూరగాయలకు శ్రేష్ఠం; ఎర్ర నేలలు పప్పుధాన్యాలు, వేరుశనగకు అనుకూలం. ఉచిత మట్టి పరీక్ష కోసం Soil Health Card ఉపయోగించండి.",
                 "mr-IN": "माती सल्ला (ICAR): गाळाची व दोमट माती भात व भाज्यांसाठी उत्तम; काळी माती कापूस व सोयाबीनसाठी, तर लाल माती कडधान्य व भुईमुगासाठी योग्य आहे. मोफत चाचणीसाठी Soil Health Card वापरा.",
             },
@@ -184,43 +229,58 @@ def ask_scheme_question(req: AskRequest):
             "https://soilhealth.dac.gov.in/",
         ),
         (
-            ("fertilizer", "manure", "compost", "urea", "dap", "npk", "nutrient", "खाद", "उर्वरक", "ସାର"),
+            ("fertilizer", "manure", "compost", "urea", "dap", "npk", "nutrient", "खाद", "उर्वरक", "ସାର", "ୟୁରିଆ", "ଖତ", "সার", "ইউরিয়া", "ডিএপি", "জৈব সার"),
             {
                 "en-IN": "Fertilizer Guidance: Apply balanced NPK based on your Soil Health Card report. Mix well-decomposed farmyard manure or vermicompost before sowing, and avoid excess Urea to reduce Rice Blast and pest attacks.",
                 "or-IN": "ସାର ପରାମର୍ଶ: Soil Health Card ଅନୁଯାୟୀ ସନ୍ତୁଳିତ NPK ବ୍ୟବହାର କରନ୍ତୁ। ବୁଣିବା ପୂର୍ବରୁ ଗୋବର ଖତ କିମ୍ବା ଜିଆ ଖତ ଦିଅନ୍ତୁ ଏବଂ ଅଧିକ ୟୁରିଆ ବ୍ୟବହାର କମାନ୍ତୁ।",
+                "bn-IN": "সার পরামর্শ: আপনার Soil Health Card রিপোর্ট অনুযায়ী সুষম NPK সার ব্যবহার করুন। বপনের আগে পচা গোবর সার বা কেঁচো সার মেশান এবং অতিরিক্ত ইউরিয়া এড়িয়ে চলুন।",
                 "hi-IN": "उर्वरक सलाह: अपनी Soil Health Card रिपोर्ट के अनुसार संतुलित NPK डालें। बुवाई से पहले गोबर की खाद या वर्मीकम्पोस्ट मिलाएं और अधिक यूरिया से बचें।",
             },
             "Nutrient Management (ICAR)",
             "https://soilhealth.dac.gov.in/",
         ),
         (
-            ("irrigation", "water", "drip", "sprinkler", "drought", "dry", "सिंचाई", "सूखा", "ଜଳସେଚନ", "ମରୁଡ଼ି"),
+            ("irrigation", "water", "drip", "sprinkler", "drought", "dry", "सिंचाई", "सूखा", "ଜଳସେଚନ", "ମରୁଡ଼ି", "ପାଣି", "ଜଳ", "সেচ", "জলসেচ", "জল", "খরা", "ড্রিপ"),
             {
                 "en-IN": "Irrigation & Drought Guide: Use drip or sprinkler irrigation (eligible for PMKSY subsidy) to save up to 50% water. Apply organic straw mulching to retain soil moisture, and grow drought-tolerant crops like Ragi, Bajra, Jowar, or Arhar in dry areas.",
                 "or-IN": "ଜଳସେଚନ ଓ ମରୁଡ଼ି ସୂଚନା: ପାଣି ସଞ୍ଚୟ ପାଇଁ ଡ୍ରିପ୍ କିମ୍ବା ସ୍ପ୍ରିଙ୍କଲର (PMKSY ସବସିଡି) ବ୍ୟବହାର କରନ୍ତୁ। ମାଟିରେ ନଡ଼ା ମଲଚିଂ କରନ୍ତୁ ଏବଂ ମରୁଡ଼ି ସହନଶୀଳ ମାଣ୍ଡିଆ, ବାଜରା କିମ୍ବା ହରଡ଼ ଚାଷ କରନ୍ତୁ।",
+                "bn-IN": "সেচ ও খরা পরামর্শ: জল বাঁচাতে ড্রিপ বা স্প্রিংকলার সেচ (PMKSY ভর্তুকি) ব্যবহার করুন। মাটির আর্দ্রতা ধরে রাখতে খড়ের মালচিং করুন এবং খরা-সহনশীল রাগি, বাজরা বা অড়হর চাষ করুন।",
                 "hi-IN": "सिंचाई और सूखा सलाह: 50% तक पानी बचाने के लिए ड्रिप या स्प्रिंकलर सिंचाई (PMKSY सब्सिडी) अपनाएं। नमी बनाए रखने के लिए मल्चिंग करें और सूखा-सहिष्णु बाजरा, रागी या अरहर उगाएं।",
             },
             "Irrigation & Drought (PMKSY / ICAR)",
             "https://pmksy.gov.in/",
         ),
         (
-            ("crop", "grow", "sow", "kharif", "rabi", "zaid", "cultivate", "फसल", "बुवाई", "ଚାଷ", "ଫସଲ"),
+            ("crop", "grow", "sow", "kharif", "rabi", "zaid", "cultivate", "seed", "seeds", "फसल", "बुवाई", "ଚାଷ", "ଫସଲ", "ଧାନ", "ବିହନ", "ফসল", "চাষ", "ধান", "বীজ", "বপন"),
             {
                 "en-IN": "Seasonal Crop Guide: Kharif (monsoon) suits Paddy, Maize, Arhar, Groundnut, and Cotton; Rabi (winter) suits Moong, Biri, Mustard, Potato, and Wheat; Zaid (summer) suits Summer Moong, Watermelon, and Vegetables.",
                 "or-IN": "ଋତୁକାଳୀନ ଫସଲ ସୂଚନା: ଖରିଫ୍ ଋତୁରେ ଧାନ, ମକା, ହରଡ଼ ଓ ଚିନାବାଦାମ; ରବି ଋତୁରେ ମୁଗ, ବିରି, ସୋରିଷ, ଆଳୁ ଓ ଗହମ; ଏବଂ ଗ୍ରୀଷ୍ମ ଋତୁରେ ତରଭୁଜ ଓ ପନିପରିବା ଚାଷ ଭଲ ହୁଏ।",
+                "bn-IN": "মৌসুমী ফসল নির্দেশিকা: খরিফ (বর্ষা) মরসুমে ধান, ভুট্টা, অড়হর ও চিনাবাদাম; রবি (শীত) মরসুমে মুগ, কলাই, সরিষা, আলু ও গম; এবং গ্রীষ্মকালে তরমুজ ও সবজি চাষ উপযুক্ত।",
                 "hi-IN": "फसल सलाह: खरीफ में धान, मक्का, अरहर और मूंगफली; रबी में गेहूं, सरसों, चना और आलू; और जायद (गर्मी) में मूंग, तरबूज व सब्जियां उगाएं।",
             },
             "Seasonal Crop Guide (ICAR)",
             "https://agricoop.nic.in",
         ),
         (
-            ("disease", "blight", "rust", "spot", "mildew", "curl", "pest", "insect", "leaf", "रोग", "कीट", "ରୋଗ", "ପୋକ"),
+            ("disease", "blight", "rust", "spot", "mildew", "curl", "pest", "insect", "leaf", "रोग", "कीट", "ରୋଗ", "ପୋକ", "କୀଟ", "ପତ୍ର", "রোগ", "পোকা", "পাতা", "কীট"),
             {
                 "en-IN": "Crop Disease & Pest Help: Upload a clear photo in the 'Leaf Disease Detection (ML)' tab for instant screening. Before spraying any pesticide, confirm exact dosage with your local KVK or call Kisan Call Centre (1800-180-1551).",
                 "or-IN": "ଫସଲ ରୋଗ ଓ ପୋକ ସହାୟତା: ତୁରନ୍ତ ଯାଞ୍ଚ ପାଇଁ 'Leaf Disease Detection' ଟ୍ୟାବ୍‌ରେ ପତ୍ରର ଫଟୋ ଅପଲୋଡ୍ କରନ୍ତୁ। କୌଣସି କୀଟନାଶକ ସିଞ୍ଚନ ପୂର୍ବରୁ KVK କିମ୍ବା 1800-180-1551 ରେ ପରାମର୍ଶ ନିଅନ୍ତୁ।",
+                "bn-IN": "ফসলের রোগ ও পোকা সহায়তা: দ্রুত পরীক্ষার জন্য 'Leaf Disease Detection' ট্যাবে পাতার ছবি আপলোড করুন। কোনো কীটনাশক স্প্রে করার আগে স্থানীয় KVK বা 1800-180-1551 নম্বরে পরামর্শ নিন।",
                 "hi-IN": "रोग और कीट सहायता: पत्ती की जांच के लिए 'Leaf Disease Detection (ML)' टैब में फोटो अपलोड करें। किसी भी दवा का छिड़काव करने से पहले KVK या किसान कॉल सेंटर (1800-180-1551) से पुष्टि करें।",
             },
             "Plant Health Advisory (ICAR / KVK)",
+            "https://agricoop.nic.in",
+        ),
+        (
+            ("scheme", "schemes", "yojana", "government", "subsidy", "benefit", "ଯୋଜନା", "ସରକାରୀ", "ସବସିଡି", "ସହାୟତା", "প্রকল্প", "যোজনা", "সরকারি", "ভর্তুকি", "সহায়তা", "योजना", "सरकारी"),
+            {
+                "en-IN": "Key Farmer Schemes: PM-KISAN (Rs 6,000/year), CM-KISAN Odisha (support for small/marginal & landless farmers), PMFBY (crop insurance), Kisan Credit Card (low-interest farm loans), Soil Health Card (soil testing), and PMKSY (drip/sprinkler irrigation). Ask about any scheme by name!",
+                "or-IN": "ପ୍ରମୁଖ ଚାଷୀ ଯୋଜନା: PM-KISAN (ବର୍ଷକୁ ୬,୦୦୦ ଟଙ୍କା), CM-KISAN ଓଡ଼ିଶା, PMFBY (ଫସଲ ବୀମା), Kisan Credit Card (କମ୍ ସୁଧରେ ଋଣ), Soil Health Card (ମାଟି ପରୀକ୍ଷା) ଏବଂ PMKSY (ଜଳସେଚନ)। ଯେକୌଣସି ଯୋଜନାର ନାମ ପଚାରନ୍ତୁ!",
+                "bn-IN": "প্রধান কৃষক প্রকল্পসমূহ: PM-KISAN (বছরে ৬,০০০ টাকা), CM-KISAN ওড়িশা, PMFBY (ফসল বীমা), Kisan Credit Card (কম সুদে কৃষি ঋণ), Soil Health Card (মাটি পরীক্ষা) এবং PMKSY (সেচ সহায়তা)। যেকোনো প্রকল্পের নাম লিখে জিজ্ঞাসা করুন!",
+                "hi-IN": "प्रमुख किसान योजनाएं: PM-KISAN (₹6,000/वर्ष), CM-KISAN ओडिशा, PMFBY (फसल बीमा), किसान क्रेडिट कार्ड (कम ब्याज ऋण), मृदा स्वास्थ्य कार्ड और PMKSY (सिंचाई)। किसी भी योजना का नाम पूछें!",
+            },
+            "Government Agricultural Schemes",
             "https://agricoop.nic.in",
         ),
     ]
@@ -237,7 +297,16 @@ def ask_scheme_question(req: AskRequest):
                 "unsure": False,
             }
 
-    # Match against scheme id, name, or keywords in content
+    # Match against scheme id, name, Odia keywords, or content
+    odia_scheme_hints = {
+        "pm-kisan": ("ପିଏମ-କିଷାନ", "ପିଏମ୍-କିଷାନ", "ପିଏମ କିଷାନ", "pm kisan", "pm-kisan", "6000", "୬୦୦୦", "পিএম-কিষাণ", "পিএম কিষাণ"),
+        "cm-kisan-odisha": ("ସିଏମ-କିଷାନ", "ସିଏମ୍-କିଷାନ", "cm kisan", "cm-kisan", "4000", "୪୦୦୦", "সিএম-কিষাণ"),
+        "pmfby": ("ଫସଲ ବୀମା", "ବୀମା", "fasal bima", "insurance", "pmfby", "ফসল বীমা", "বীমা"),
+        "kisan-credit-card": ("କ୍ରେଡିଟ କାର୍ଡ", "ଋଣ", "kcc", "credit card", "loan", "ক্রেডিট কার্ড", "ঋণ"),
+        "soil-health-card": ("ମୃତ୍ତିକା", "ମାଟି ପରୀକ୍ଷା", "soil health", "soil", "মৃত্তিকা", "মাটি পরীক্ষা"),
+        "pmksy": ("ସିଞ୍ଚାଇ", "ଜଳସେଚନ", "irrigation", "drip", "pmksy", "সেচ", "জলসেচ"),
+    }
+
     best_match: Optional[dict] = None
     best_score = 0
 
@@ -249,6 +318,9 @@ def ask_scheme_question(req: AskRequest):
                 score += 1
         if s["id"].replace("-", " ") in q or s["id"] in q:
             score += 5
+        for hint in odia_scheme_hints.get(s["id"], ()):
+            if hint in q or hint in req.question:
+                score += 6
         if score > best_score:
             best_score = score
             best_match = s
@@ -276,6 +348,35 @@ def ask_scheme_question(req: AskRequest):
         }
 
     if best_match and best_score > 0:
+        if req.language.startswith("or") and "## Odia summary" in best_match["content"]:
+            part = best_match["content"].split("## Odia summary", 1)[1]
+            if "\n## " in part:
+                part = part.split("\n## ", 1)[0]
+            odia_lines = [ln.strip() for ln in part.splitlines() if ln.strip() and not ln.strip().startswith("(")]
+            if odia_lines:
+                return {
+                    "answer": " ".join(odia_lines),
+                    "scheme": scheme_name,
+                    "source_url": source_url,
+                    "last_verified": last_verified,
+                    "unsure": False,
+                }
+        bengali_summaries = {
+            "pm-kisan": "পিএম-কিষাণ (PM-KISAN) প্রকল্পের অধীনে যোগ্য কৃষক পরিবার বছরে ৬,০০০ টাকা আর্থিক সহায়তা পায়, যা তিনটি সমান কিস্তিতে সরাসরি ব্যাঙ্ক অ্যাকাউন্টে জমা হয়। আবেদনের জন্য আধার ই-কেওয়াইসি বাধ্যতামূলক।",
+            "cm-kisan-odisha": "সিএম-কিষাণ ওড়িশা প্রকল্প রাজ্যের ক্ষুদ্র ও প্রান্তিক কৃষকদের বছরে ৪,০০০ টাকা এবং ভূমিহীন কৃষি পরিবারকে ১২,৫০০ টাকা সহায়তা প্রদান করে (সরকারি পোর্টাল থেকে যাচাইযোগ্য)।",
+            "pmfby": "প্রধানমন্ত্রী ফসল বীমা যোজনা (PMFBY) প্রাকৃতিক দুর্যোগ ও রোগপোকায় ফসলের ক্ষতির জন্য কৃষকদের বীমা সুরক্ষা দেয়।",
+            "kisan-credit-card": "কিষাণ ক্রেডিট কার্ড (KCC) কৃষকদের চাষাবাদ ও আনুষঙ্গিক কাজের জন্য কম সুদে স্বল্পমেয়াদী কৃষি ঋণ প্রদান করে।",
+            "soil-health-card": "মৃত্তিকা স্বাস্থ্য কার্ড (Soil Health Card) প্রকল্পে জমির মাটি পরীক্ষা করে ১২টি পুষ্টি উপাদানের রিপোর্ট এবং সঠিক সার ব্যবহারের পরামর্শ দেওয়া হয়।",
+            "pmksy": "প্রধানমন্ত্রী কৃষি সিঞ্চাই যোজনা (PMKSY) প্রতিটি খেতে সেচ পৌঁছানো এবং ড্রিপ ও স্প্রিংকলার সেচের মাধ্যমে কম জলে বেশি ফসল উৎপাদনে সহায়তা করে।",
+        }
+        if req.language.startswith("bn") and best_match["id"] in bengali_summaries:
+            return {
+                "answer": bengali_summaries[best_match["id"]],
+                "scheme": scheme_name,
+                "source_url": source_url,
+                "last_verified": last_verified,
+                "unsure": False,
+            }
         lines = [ln.strip() for ln in best_match["content"].splitlines() if ln.strip() and not ln.startswith("#")]
         en_summary = " ".join(lines[:3])
         localized_scheme = {
@@ -296,6 +397,8 @@ def ask_scheme_question(req: AskRequest):
     # Hard Rule #1: Never invent scheme benefits/eligibility; say so and point to official portal
     if req.language.startswith("or"):
         msg = "ମୋ ପାଖରେ ଥିବା ସରକାରୀ ଯୋଜନା ତଥ୍ୟରେ ଏହି ପ୍ରଶ୍ନର ସଠିକ୍ ଉତ୍ତର ମିଳିଲା ନାହିଁ। ଦୟାକରି ସରକାରୀ ପୋର୍ଟାଲ୍ କିମ୍ବା କିଷାନ କଲ୍ ସେଣ୍ଟର (1800-180-1551) ସହ ଯୋଗାଯୋଗ କରନ୍ତୁ।"
+    elif req.language.startswith("bn"):
+        msg = "আমার কাছে থাকা যাচাইকৃত সরকারি প্রকল্পের তথ্যে এই প্রশ্নের উত্তর পাওয়া যায়নি। অনুগ্রহ করে সরকারি পোর্টাল দেখুন অথবা কিষাণ কল সেন্টার (1800-180-1551)-এ যোগাযোগ করুন।"
     elif req.language.startswith("hi"):
         msg = "मेरे पास उपलब्ध सत्यापित योजना जानकारी में इस प्रश्न का उत्तर नहीं मिला। कृपया आधिकारिक पोर्टल देखें या किसान कॉल सेंटर (1800-180-1551) पर संपर्क करें।"
     else:

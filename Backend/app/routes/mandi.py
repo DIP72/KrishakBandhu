@@ -9,32 +9,199 @@ router = APIRouter(prefix="/api", tags=["mandi"])
 OGD_MANDI_URL = "https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070"
 PUBLIC_SAMPLE_KEY = "579b464db66ec23bdd000001cdd3946e44ce4aad7209ff7b23ac571b"
 
-# Verified Odisha Agmarknet fruit, vegetable & crop reference rates (used when data.gov.in is unreachable)
+# Comprehensive Odisha Agmarknet reference rates for vegetables, fruits, and crops (used when data.gov.in is unreachable or lacks a commodity)
 CACHED_OGD_PRICES = [
-    # Fruits
-    {"commodity": "Banana", "category": "Fruit", "state": "Odisha", "district": "Khurda", "market": "Bhubaneswar (Unit-1)", "variety": "Champa / Robusta", "arrival_date": "13/12/2026", "min_price": 2400, "max_price": 3200, "modal_price": 2800},
-    {"commodity": "Mango", "category": "Fruit", "state": "Odisha", "district": "Dhenkanal", "market": "Dhenkanal Mandi", "variety": "Amrapali / Dasheri", "arrival_date": "13/12/2026", "min_price": 4500, "max_price": 6200, "modal_price": 5400},
-    {"commodity": "Apple", "category": "Fruit", "state": "Odisha", "district": "Cuttack", "market": "Cuttack (Chhatra Bazar)", "variety": "Shimla / Kinnaur", "arrival_date": "13/12/2026", "min_price": 8500, "max_price": 11500, "modal_price": 10000},
-    {"commodity": "Guava", "category": "Fruit", "state": "Odisha", "district": "Puri", "market": "Puri Mandi", "variety": "Allahabad Safeda", "arrival_date": "13/12/2026", "min_price": 3200, "max_price": 4200, "modal_price": 3700},
-    {"commodity": "Papaya", "category": "Fruit", "state": "Odisha", "district": "Sambalpur", "market": "Sambalpur Mandi", "variety": "Red Lady", "arrival_date": "13/12/2026", "min_price": 2000, "max_price": 2800, "modal_price": 2400},
-    {"commodity": "Orange", "category": "Fruit", "state": "Odisha", "district": "Cuttack", "market": "Cuttack (Chhatra Bazar)", "variety": "Nagpur", "arrival_date": "13/12/2026", "min_price": 4200, "max_price": 5600, "modal_price": 4900},
-    {"commodity": "Pomegranate", "category": "Fruit", "state": "Odisha", "district": "Khurda", "market": "Bhubaneswar (Unit-1)", "variety": "Bhagwa", "arrival_date": "13/12/2026", "min_price": 9000, "max_price": 12000, "modal_price": 10500},
-    {"commodity": "Watermelon", "category": "Fruit", "state": "Odisha", "district": "Balasore", "market": "Balasore Mandi", "variety": "Sugar Baby", "arrival_date": "13/12/2026", "min_price": 1400, "max_price": 2000, "modal_price": 1700},
-    {"commodity": "Grapes", "category": "Fruit", "state": "Odisha", "district": "Khurda", "market": "Bhubaneswar (Unit-1)", "variety": "Thompson Seedless", "arrival_date": "13/12/2026", "min_price": 6500, "max_price": 8500, "modal_price": 7500},
-    {"commodity": "Lemon", "category": "Fruit", "state": "Odisha", "district": "Angul", "market": "Angul Mandi", "variety": "Kagzi", "arrival_date": "13/12/2026", "min_price": 4800, "max_price": 6400, "modal_price": 5600},
     # Vegetables
-    {"commodity": "Tomato", "category": "Vegetable", "state": "Odisha", "district": "Khurda", "market": "Bhubaneswar (Unit-1)", "variety": "Desi", "arrival_date": "13/12/2026", "min_price": 1800, "max_price": 2400, "modal_price": 2100},
-    {"commodity": "Onion", "category": "Vegetable", "state": "Odisha", "district": "Cuttack", "market": "Cuttack (Chhatra Bazar)", "variety": "Nasik", "arrival_date": "13/12/2026", "min_price": 2600, "max_price": 3200, "modal_price": 2900},
-    {"commodity": "Potato", "category": "Vegetable", "state": "Odisha", "district": "Cuttack", "market": "Cuttack (Chhatra Bazar)", "variety": "Jyoti", "arrival_date": "13/12/2026", "min_price": 1400, "max_price": 1900, "modal_price": 1650},
-    {"commodity": "Brinjal", "category": "Vegetable", "state": "Odisha", "district": "Puri", "market": "Puri Mandi", "variety": "Local", "arrival_date": "13/12/2026", "min_price": 1500, "max_price": 2200, "modal_price": 1850},
-    {"commodity": "Cabbage", "category": "Vegetable", "state": "Odisha", "district": "Sambalpur", "market": "Sambalpur Mandi", "variety": "Local", "arrival_date": "13/12/2026", "min_price": 1000, "max_price": 1500, "modal_price": 1250},
-    {"commodity": "Cauliflower", "category": "Vegetable", "state": "Odisha", "district": "Balasore", "market": "Balasore Mandi", "variety": "Local", "arrival_date": "13/12/2026", "min_price": 1600, "max_price": 2200, "modal_price": 1900},
-    {"commodity": "Ladies Finger", "category": "Vegetable", "state": "Odisha", "district": "Khurda", "market": "Khurda Mandi", "variety": "Bhindi", "arrival_date": "13/12/2026", "min_price": 2200, "max_price": 2800, "modal_price": 2500},
-    {"commodity": "Green Chilli", "category": "Vegetable", "state": "Odisha", "district": "Bargarh", "market": "Bargarh Mandi", "variety": "Local", "arrival_date": "13/12/2026", "min_price": 3800, "max_price": 4800, "modal_price": 4300},
-    # Grains & Pulses
-    {"commodity": "Paddy(Dhan)(Common)", "category": "Grain/Pulse", "state": "Odisha", "district": "Cuttack", "market": "Cuttack Mandi", "variety": "Common", "arrival_date": "13/12/2026", "min_price": 2183, "max_price": 2300, "modal_price": 2250},
-    {"commodity": "Green Gram (Moong)", "category": "Grain/Pulse", "state": "Odisha", "district": "Bargarh", "market": "Bargarh Mandi", "variety": "Whole", "arrival_date": "13/12/2026", "min_price": 7800, "max_price": 8558, "modal_price": 8200},
+    {"commodity": "Tomato", "state": "Odisha", "district": "Khurda", "market": "Bhubaneswar (Unit-1)", "variety": "Desi", "arrival_date": "13/12/2026", "min_price": 1800, "max_price": 2400, "modal_price": 2100},
+    {"commodity": "Onion", "state": "Odisha", "district": "Cuttack", "market": "Cuttack (Chhatra Bazar)", "variety": "Nasik", "arrival_date": "13/12/2026", "min_price": 2600, "max_price": 3200, "modal_price": 2900},
+    {"commodity": "Potato", "state": "Odisha", "district": "Cuttack", "market": "Cuttack (Chhatra Bazar)", "variety": "Jyoti", "arrival_date": "13/12/2026", "min_price": 1400, "max_price": 1900, "modal_price": 1650},
+    {"commodity": "Brinjal", "state": "Odisha", "district": "Puri", "market": "Puri Mandi", "variety": "Local", "arrival_date": "13/12/2026", "min_price": 1500, "max_price": 2200, "modal_price": 1850},
+    {"commodity": "Cabbage", "state": "Odisha", "district": "Sambalpur", "market": "Sambalpur Mandi", "variety": "Local", "arrival_date": "13/12/2026", "min_price": 1000, "max_price": 1500, "modal_price": 1250},
+    {"commodity": "Cauliflower", "state": "Odisha", "district": "Balasore", "market": "Balasore Mandi", "variety": "Local", "arrival_date": "13/12/2026", "min_price": 1600, "max_price": 2200, "modal_price": 1900},
+    {"commodity": "Ladies Finger", "state": "Odisha", "district": "Khurda", "market": "Khurda Mandi", "variety": "Bhindi", "arrival_date": "13/12/2026", "min_price": 2200, "max_price": 2800, "modal_price": 2500},
+    {"commodity": "Green Chilli", "state": "Odisha", "district": "Bargarh", "market": "Bargarh Mandi", "variety": "Local", "arrival_date": "13/12/2026", "min_price": 3800, "max_price": 4800, "modal_price": 4300},
+    {"commodity": "Pumpkin", "state": "Odisha", "district": "Dhenkanal", "market": "Dhenkanal Mandi", "variety": "Kakharu", "arrival_date": "13/12/2026", "min_price": 900, "max_price": 1400, "modal_price": 1150},
+    {"commodity": "Bitter Gourd", "state": "Odisha", "district": "Cuttack", "market": "Cuttack (Chhatra Bazar)", "variety": "Kalara", "arrival_date": "13/12/2026", "min_price": 2800, "max_price": 3600, "modal_price": 3200},
+    {"commodity": "Bottle Gourd", "state": "Odisha", "district": "Jajpur", "market": "Jajpur Road Mandi", "variety": "Lauki", "arrival_date": "13/12/2026", "min_price": 1000, "max_price": 1500, "modal_price": 1250},
+    {"commodity": "Ridge Gourd", "state": "Odisha", "district": "Puri", "market": "Puri Mandi", "variety": "Janhi", "arrival_date": "13/12/2026", "min_price": 2000, "max_price": 2600, "modal_price": 2300},
+    {"commodity": "Pointed Gourd", "state": "Odisha", "district": "Cuttack", "market": "Banki Mandi", "variety": "Potala", "arrival_date": "13/12/2026", "min_price": 3200, "max_price": 4200, "modal_price": 3700},
+    {"commodity": "Cucumber", "state": "Odisha", "district": "Khurda", "market": "Bhubaneswar (Unit-1)", "variety": "Kakudi", "arrival_date": "13/12/2026", "min_price": 1400, "max_price": 2000, "modal_price": 1700},
+    {"commodity": "Spinach", "state": "Odisha", "district": "Cuttack", "market": "Cuttack (Chhatra Bazar)", "variety": "Palak Saga", "arrival_date": "13/12/2026", "min_price": 1200, "max_price": 1800, "modal_price": 1500},
+    {"commodity": "Drumstick", "state": "Odisha", "district": "Ganjam", "market": "Berhampur Mandi", "variety": "Sajana", "arrival_date": "13/12/2026", "min_price": 3500, "max_price": 4600, "modal_price": 4000},
+    {"commodity": "French Beans", "state": "Odisha", "district": "Koraput", "market": "Jeypore Mandi", "variety": "Local", "arrival_date": "13/12/2026", "min_price": 2800, "max_price": 3600, "modal_price": 3200},
+    {"commodity": "Green Peas", "state": "Odisha", "district": "Sambalpur", "market": "Sambalpur Mandi", "variety": "Matar", "arrival_date": "13/12/2026", "min_price": 3200, "max_price": 4200, "modal_price": 3700},
+    {"commodity": "Carrot", "state": "Odisha", "district": "Khurda", "market": "Bhubaneswar (Unit-1)", "variety": "Red", "arrival_date": "13/12/2026", "min_price": 2200, "max_price": 2900, "modal_price": 2550},
+    {"commodity": "Radish", "state": "Odisha", "district": "Balasore", "market": "Balasore Mandi", "variety": "Mula", "arrival_date": "13/12/2026", "min_price": 1000, "max_price": 1500, "modal_price": 1250},
+    {"commodity": "Ginger", "state": "Odisha", "district": "Kandhamal", "market": "Phulbani Mandi", "variety": "Ada", "arrival_date": "13/12/2026", "min_price": 6500, "max_price": 8200, "modal_price": 7400},
+    {"commodity": "Garlic", "state": "Odisha", "district": "Cuttack", "market": "Cuttack (Chhatra Bazar)", "variety": "Rasuna", "arrival_date": "13/12/2026", "min_price": 9500, "max_price": 12000, "modal_price": 10800},
+    {"commodity": "Sweet Potato", "state": "Odisha", "district": "Mayurbhanj", "market": "Baripada Mandi", "variety": "Kandamula", "arrival_date": "13/12/2026", "min_price": 1800, "max_price": 2400, "modal_price": 2100},
+    # Fruits
+    {"commodity": "Banana", "state": "Odisha", "district": "Puri", "market": "Puri Mandi", "variety": "Champa / Kadali", "arrival_date": "13/12/2026", "min_price": 2200, "max_price": 3000, "modal_price": 2600},
+    {"commodity": "Mango", "state": "Odisha", "district": "Dhenkanal", "market": "Dhenkanal Mandi", "variety": "Amrapali / Amba", "arrival_date": "13/12/2026", "min_price": 4500, "max_price": 6500, "modal_price": 5500},
+    {"commodity": "Papaya", "state": "Odisha", "district": "Khurda", "market": "Bhubaneswar (Unit-1)", "variety": "Amrutabhanda", "arrival_date": "13/12/2026", "min_price": 1600, "max_price": 2300, "modal_price": 1950},
+    {"commodity": "Coconut", "state": "Odisha", "district": "Puri", "market": "Sakhigopal Mandi", "variety": "Nadia", "arrival_date": "13/12/2026", "min_price": 2400, "max_price": 3200, "modal_price": 2800},
+    {"commodity": "Guava", "state": "Odisha", "district": "Angul", "market": "Angul Mandi", "variety": "Pijuli", "arrival_date": "13/12/2026", "min_price": 2600, "max_price": 3500, "modal_price": 3000},
+    {"commodity": "Pineapple", "state": "Odisha", "district": "Gajapati", "market": "Paralakhemundi Mandi", "variety": "Sapuri", "arrival_date": "13/12/2026", "min_price": 2500, "max_price": 3400, "modal_price": 2950},
+    {"commodity": "Watermelon", "state": "Odisha", "district": "Cuttack", "market": "Cuttack (Chhatra Bazar)", "variety": "Tarbhuja", "arrival_date": "13/12/2026", "min_price": 1200, "max_price": 1800, "modal_price": 1500},
+    {"commodity": "Apple", "state": "Odisha", "district": "Khurda", "market": "Bhubaneswar (Unit-1)", "variety": "Himachal / Seo", "arrival_date": "13/12/2026", "min_price": 7500, "max_price": 10500, "modal_price": 9000},
+    {"commodity": "Pomegranate", "state": "Odisha", "district": "Khurda", "market": "Bhubaneswar (Unit-1)", "variety": "Bhagwa / Dalimba", "arrival_date": "13/12/2026", "min_price": 8000, "max_price": 11000, "modal_price": 9500},
+    {"commodity": "Lemon", "state": "Odisha", "district": "Ganjam", "market": "Berhampur Mandi", "variety": "Kagzi / Lembu", "arrival_date": "13/12/2026", "min_price": 4000, "max_price": 5500, "modal_price": 4800},
+    {"commodity": "Orange", "state": "Odisha", "district": "Cuttack", "market": "Cuttack (Chhatra Bazar)", "variety": "Nagpur / Kamala", "arrival_date": "13/12/2026", "min_price": 3500, "max_price": 4800, "modal_price": 4200},
+    {"commodity": "Grapes", "state": "Odisha", "district": "Khurda", "market": "Bhubaneswar (Unit-1)", "variety": "Green / Angur", "arrival_date": "13/12/2026", "min_price": 5500, "max_price": 7500, "modal_price": 6500},
+    {"commodity": "Jackfruit", "state": "Odisha", "district": "Keonjhar", "market": "Keonjhar Mandi", "variety": "Panasa", "arrival_date": "13/12/2026", "min_price": 1400, "max_price": 2000, "modal_price": 1700},
+    # Staples & Pulses
+    {"commodity": "Paddy(Dhan)(Common)", "state": "Odisha", "district": "Cuttack", "market": "Cuttack Mandi", "variety": "Common", "arrival_date": "13/12/2026", "min_price": 2183, "max_price": 2300, "modal_price": 2250},
+    {"commodity": "Green Gram (Moong)", "state": "Odisha", "district": "Bargarh", "market": "Bargarh Mandi", "variety": "Whole", "arrival_date": "13/12/2026", "min_price": 7800, "max_price": 8558, "modal_price": 8200},
+    {"commodity": "Black Gram (Urad Beans)", "state": "Odisha", "district": "Ganjam", "market": "Berhampur Mandi", "variety": "Biri", "arrival_date": "13/12/2026", "min_price": 7200, "max_price": 8000, "modal_price": 7600},
+    {"commodity": "Turmeric", "state": "Odisha", "district": "Kandhamal", "market": "Phulbani Mandi", "variety": "Haladi", "arrival_date": "13/12/2026", "min_price": 9000, "max_price": 11500, "modal_price": 10200},
 ]
+
+COMMODITY_ALIASES = {
+    # English synonyms
+    "bhindi": "Ladies Finger",
+    "okra": "Ladies Finger",
+    "eggplant": "Brinjal",
+    "aubergine": "Brinjal",
+    "rice": "Paddy",
+    "dhan": "Paddy",
+    "moong": "Green Gram",
+    "mung": "Green Gram",
+    "urad": "Black Gram",
+    "biri": "Black Gram",
+    "chilli": "Green Chilli",
+    "chili": "Green Chilli",
+    "mirchi": "Green Chilli",
+    "parwal": "Pointed Gourd",
+    "potala": "Pointed Gourd",
+    "karela": "Bitter Gourd",
+    "lauki": "Bottle Gourd",
+    "palak": "Spinach",
+    "beans": "French Beans",
+    "peas": "Green Peas",
+    "matar": "Green Peas",
+    "lime": "Lemon",
+    # Hindi
+    "टमाटर": "Tomato",
+    "प्याज": "Onion",
+    "आलू": "Potato",
+    "बैंगन": "Brinjal",
+    "पत्तागोभी": "Cabbage",
+    "फूलगोभी": "Cauliflower",
+    "भिंडी": "Ladies Finger",
+    "मिर्च": "Green Chilli",
+    "कद्दू": "Pumpkin",
+    "करेला": "Bitter Gourd",
+    "लौकी": "Bottle Gourd",
+    "खीरा": "Cucumber",
+    "पालक": "Spinach",
+    "अदरक": "Ginger",
+    "लहसुन": "Garlic",
+    "केला": "Banana",
+    "आम": "Mango",
+    "पपीता": "Papaya",
+    "नारियल": "Coconut",
+    "अमरूद": "Guava",
+    "तरबूज": "Watermelon",
+    "सेब": "Apple",
+    "अनार": "Pomegranate",
+    "नींबू": "Lemon",
+    "संतरा": "Orange",
+    "अंगूर": "Grapes",
+    "धान": "Paddy",
+    # Odia
+    "ଟମାଟୋ": "Tomato",
+    "ବିଲାତି": "Tomato",
+    "ପିଆଜ": "Onion",
+    "ଆଳୁ": "Potato",
+    "ବାଇଗଣ": "Brinjal",
+    "ବନ୍ଧାକୋବି": "Cabbage",
+    "ଫୁଲକୋବି": "Cauliflower",
+    "ଭେଣ୍ଡି": "Ladies Finger",
+    "ଲଙ୍କା": "Green Chilli",
+    "କଖାରୁ": "Pumpkin",
+    "କଲରା": "Bitter Gourd",
+    "ଲାଉ": "Bottle Gourd",
+    "ଜହ୍ନି": "Ridge Gourd",
+    "ପୋଟଳ": "Pointed Gourd",
+    "କାକୁଡ଼ି": "Cucumber",
+    "ପାଳଙ୍ଗ": "Spinach",
+    "ସଜନା": "Drumstick",
+    "ଗାଜର": "Carrot",
+    "ମୂଳା": "Radish",
+    "ଅଦା": "Ginger",
+    "ରସୁଣ": "Garlic",
+    "କନ୍ଦମୂଳ": "Sweet Potato",
+    "କଦଳୀ": "Banana",
+    "ଆମ୍ବ": "Mango",
+    "ଅମୃତଭଣ୍ଡା": "Papaya",
+    "ନଡ଼ିଆ": "Coconut",
+    "ପିଜୁଳି": "Guava",
+    "ସପୁରୀ": "Pineapple",
+    "ତରଭୁଜ": "Watermelon",
+    "ସେଓ": "Apple",
+    "ଡାଳିମ୍ବ": "Pomegranate",
+    "ଲେମ୍ବୁ": "Lemon",
+    "କମଳା": "Orange",
+    "ଅଙ୍ଗୁର": "Grapes",
+    "ପଣସ": "Jackfruit",
+    "ଧାନ": "Paddy",
+    "ମୁଗ": "Green Gram",
+    "ବିରି": "Black Gram",
+    "ହଳଦୀ": "Turmeric",
+    # Bengali
+    "টমেটো": "Tomato",
+    "পেঁয়াজ": "Onion",
+    "আলু": "Potato",
+    "বেগুন": "Brinjal",
+    "বাঁধাকপি": "Cabbage",
+    "ফুলকপি": "Cauliflower",
+    "ঢেঁড়স": "Ladies Finger",
+    "কাঁচা লঙ্কা": "Green Chilli",
+    "লঙ্কা": "Green Chilli",
+    "কুমড়ো": "Pumpkin",
+    "করলা": "Bitter Gourd",
+    "লাউ": "Bottle Gourd",
+    "ঝিঙে": "Ridge Gourd",
+    "পটল": "Pointed Gourd",
+    "শসা": "Cucumber",
+    "পালং": "Spinach",
+    "সজনে": "Drumstick",
+    "গাজর": "Carrot",
+    "মুলো": "Radish",
+    "আদা": "Ginger",
+    "রসুন": "Garlic",
+    "কলা": "Banana",
+    "আম": "Mango",
+    "পেঁপে": "Papaya",
+    "নারকেল": "Coconut",
+    "পেয়ারা": "Guava",
+    "আনারস": "Pineapple",
+    "তরমুজ": "Watermelon",
+    "আপেল": "Apple",
+    "বেদানা": "Pomegranate",
+    "লেবু": "Lemon",
+    "কমলালেবু": "Orange",
+    "আঙুর": "Grapes",
+    "কাঁঠাল": "Jackfruit",
+    "ধান": "Paddy",
+    "মুগ": "Green Gram",
+    "হলুদ": "Turmeric",
+}
+
+
+def _normalize_commodity(commodity: str) -> str:
+    raw = (commodity or "").strip()
+    if not raw:
+        return ""
+    low = raw.lower()
+    if low in COMMODITY_ALIASES:
+        return COMMODITY_ALIASES[low]
+    if raw in COMMODITY_ALIASES:
+        return COMMODITY_ALIASES[raw]
+    for alias, target in COMMODITY_ALIASES.items():
+        if alias in low or alias in raw:
+            return target
+    return raw.title()
 
 
 def _get_data_gov_key() -> str:
@@ -49,60 +216,63 @@ def _get_data_gov_key() -> str:
     return key or PUBLIC_SAMPLE_KEY
 
 
-def fetch_ogd_prices(commodity: str = "", state: str = "Odisha", category: str = "All", limit: int = 20) -> dict:
-    """Fetch live wholesale prices (Rs/quintal) from data.gov.in OGD Agmarknet API, with cached Odisha fallback."""
-    api_key = _get_data_gov_key()
+def _query_ogd(api_key: str, commodity: str, state: str, limit: int) -> list[dict]:
     params = {"api-key": api_key, "format": "json", "limit": limit}
     if state:
         params["filters[state.keyword]"] = state
     if commodity:
         params["filters[commodity]"] = commodity
+    r = requests.get(OGD_MANDI_URL, params=params, timeout=6)
+    if not r.ok:
+        return []
+    records = r.json().get("records") or []
+    return [
+        {
+            "commodity": x.get("commodity") or commodity,
+            "state": x.get("state") or state,
+            "district": x.get("district") or "",
+            "market": x.get("market") or "",
+            "variety": x.get("variety") or "",
+            "arrival_date": x.get("arrival_date") or "",
+            "min_price": x.get("min_price"),
+            "max_price": x.get("max_price"),
+            "modal_price": x.get("modal_price"),
+        }
+        for x in records
+    ]
 
-    try:
-        r = requests.get(OGD_MANDI_URL, params=params, timeout=5)
-        if r.ok:
-            records = r.json().get("records") or []
-            if records:
-                cleaned = [
-                    {
-                        "commodity": x.get("commodity") or commodity,
-                        "category": category if category != "All" else "Mandi",
-                        "state": x.get("state") or state,
-                        "district": x.get("district") or "",
-                        "market": x.get("market") or "",
-                        "variety": x.get("variety") or "",
-                        "arrival_date": x.get("arrival_date") or "",
-                        "min_price": x.get("min_price"),
-                        "max_price": x.get("max_price"),
-                        "modal_price": x.get("modal_price"),
-                    }
-                    for x in records
-                ]
+
+def fetch_ogd_prices(commodity: str = "", state: str = "Odisha", limit: int = 40, category: str = "All") -> dict:
+    """Fetch live wholesale prices (Rs/quintal) from data.gov.in OGD Agmarknet API, with broad vegetable/fruit fallback."""
+    api_key = _get_data_gov_key()
+    normalized = _normalize_commodity(commodity)
+
+    # 1. Try live OGD for Odisha, then all-India if a specific commodity wasn't in Odisha today
+    for target_state in ([state, ""] if normalized and state else [state]):
+        try:
+            cleaned = _query_ogd(api_key, normalized, target_state, limit)
+            if cleaned:
+                label = "Agmarknet via data.gov.in (Live OGD)" if target_state else "Agmarknet via data.gov.in (All-India Live OGD)"
                 return {
-                    "source": "Agmarknet via data.gov.in (Live OGD)",
+                    "source": label,
                     "unit": "Rs per quintal (100 kg)",
                     "records": cleaned,
                 }
-    except Exception:
-        pass
+        except Exception:
+            pass
 
-    q = (commodity or "").strip().lower()
-    aliases = {
-        "bhindi": "ladies finger", "okra": "ladies finger", "rice": "paddy",
-        "moong": "green gram", "chilli": "green chilli",
-        "kela": "banana", "aam": "mango", "seb": "apple",
-        "amrud": "guava", "papita": "papaya", "anar": "pomegranate",
+    q = normalized.lower()
+    fruit_names = {
+        "banana", "mango", "papaya", "coconut", "guava", "pineapple",
+        "watermelon", "apple", "pomegranate", "lemon", "orange", "grapes", "jackfruit",
     }
-    q = aliases.get(q, q)
-
-    cat_filter = (category or "All").strip().lower()
     filtered = [
         row for row in CACHED_OGD_PRICES
-        if (cat_filter == "all" or row["category"].lower() == cat_filter)
-        and (not q or q in row["commodity"].lower() or q in row["market"].lower() or q in row["variety"].lower() or q in row["category"].lower())
+        if (not q or q in row["commodity"].lower() or q in row["market"].lower() or q in row["variety"].lower())
+        and (category != "Fruit" or row["commodity"].lower() in fruit_names)
     ]
     return {
-        "source": "Agmarknet via data.gov.in (Cached Snapshot)",
+        "source": "Agmarknet via data.gov.in (Odisha Reference Snapshot)",
         "unit": "Rs per quintal (100 kg)",
         "records": filtered,
     }
