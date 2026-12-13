@@ -5,6 +5,7 @@ from app.routes.health import router as health_router
 from app.routes.schemes import router as schemes_router
 from app.routes.disease import router as disease_router
 from app.routes.auth import router as auth_router
+from app.routes.mandi import router as mandi_router
 
 app = FastAPI(title="KrishakBandhu API")
 
@@ -24,3 +25,4 @@ app.include_router(health_router)
 app.include_router(schemes_router)
 app.include_router(disease_router)
 app.include_router(auth_router)
+app.include_router(mandi_router)
